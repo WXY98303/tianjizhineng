@@ -113,6 +113,7 @@ def import_scene_node(monkeypatch):
             monkeypatch.setitem(sys.modules, package, parent)
             monkeypatch.setitem(sys.modules, package + '.msg', messages)
         setattr(sys.modules['std_msgs.msg'], 'Int8', type('Int8', (), {}))
+        setattr(sys.modules['std_msgs.msg'], 'Empty', type('Empty', (), {}))
     if importlib.util.find_spec('std_srvs') is None:
         parent = ModuleType('std_srvs')
         services = ModuleType('std_srvs.srv')

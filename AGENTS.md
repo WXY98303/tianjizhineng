@@ -8,7 +8,7 @@
 
 - ROS 2 Humble 工作区在 `ros2_ws/`；主要包为 `gento_driver`（SDK 桥接）、`gento_control`（运动控制与逆解）、`gento_feedback`、`scene`（MQTT 抓取流程）、`gripper`。
 - 项目总览见 `README.md`、`ros2_ws/README.md`；话题见 `ROS2_TOPICS.md`；场景细节见 `ros2_ws/src/scene/README.md`。
-- **以代码为实际行为依据**：场景状态机在 `ros2_ws/src/scene/scene/node.py`，动作参数在 `ros2_ws/src/scene/config/A1.yaml`、`A2.yaml`、`A3.yaml`（launch仅加载文件及通用入口），预设关节角和位姿在 `ros2_ws/src/scene/config/arm_positions.json`。`抓取流程2.0.txt` 与 `抓取流程2.0.mmd` 是当前抓取流程说明，`放置流程.txt` 是当前放置流程说明；修改流程时同步更新。`抓取流程.txt` 是较早版本，可能过时。
+- **以代码为实际行为依据**：场景状态机在 `ros2_ws/src/scene/scene/node.py`，动作参数在 `ros2_ws/src/scene/config/A1.yaml`、`A2.yaml`、`A3.yaml`（launch仅加载文件及通用入口），预设关节角和位姿在 `ros2_ws/src/scene/config/arm_positions_1216.json`。`抓取流程2.0.txt` 与 `抓取流程2.0.mmd` 是当前抓取流程说明，`放置流程.txt` 是当前放置流程说明；修改流程时同步更新。`抓取流程.txt` 是较早版本，可能过时。
 - `ros2_ws/run_all_first.sh` 用于夹爪重新标零后启动；`ros2_ws/run_all_second.sh` 沿用同一上电周期的零位。二者共用 `ros2_ws/scripts/run_all_common.sh`，由 `dual_arm.launch.py` 包含 `scene.launch.py`，场景动作默认参数以config/A1.yaml、A2.yaml、A3.yaml为准。`/scene/start` 的 `start` 启用自动循环并通过 HTTP 请求S6；到站自动调用 `grasp`，或已在S6时直接发送 `grasp`；测试配置grasp_require_s6_ready默认false，跳过到站检查；正式运行设true后每次异步GET /ready确认ready=true及currentStation=S6，不依赖start历史，通过后才同时向两夹爪发 0 mm，双方到位后双臂到 `pre`、躯干到 `body_photo`，随后向 MQTT `waitingforphoto` 发送 `grasp` 并等待首件目标。
 - `/scene/start` 的 `end` 命令要求 scene 空闲且无附着工件：躯干六轴到 `body_home`，双臂同步到 `home`，然后向两个夹爪同时发出 0 mm 目标并等待双方反馈。
 
@@ -23,9 +23,9 @@
 
 - `run_all_*` 与单独 `scripts/run_scene.sh` 启动时，scene 默认均订阅 MQTT `vs/workpiece/6d_pose`。处理非 retained 的 `无遮挡正面`、`无遮挡背面`，以及范围内的 `有遮挡正面`、`有遮挡背面`；忽略 `竖直`；`position2.X/Y` 按 `config/workpieceRange.yaml`（含边界）分流：越界先判断仅Y越界A1/A2例外，其余四类标签任意有效倾角均忽略并向waitingforphoto发送非retained纯文本no，不运动、不发送grasp，保持等待与持件计数；第一条、第二条及 A2 复拍均检查。自动抓取须有有效 `position1`、`position2`。
 - 目标范围检查后，以 MQTT 工件局部 Z 在 `body_base` 中与世界 Z 的较小夹角 α（0°～90°，朝上/下均视为平放）分流；`grasp_tilt_threshold_deg` 在 scene launch 默认 20.0°。正常标签范围内且 α<阈值为 A1，范围内 α≥阈值为普通 A2，越界保留仅Y越界A1/A2例外，其余忽略并发送no，日志记录 flow 和 tilt_deg。A2 沿用本轮选臂、第二件跳过与背面首件先交接规则，要求有效 position2；普通A2保留J6左−0.5/右+0.5及其他五轴保持的准备和position2.X前移规则；改0mm闭合，从162mm圆形工件高侧边沿外20mm、圆心上方40mm高度水平向低侧拨动150mm，完成后直接J4+0.25/pre/夹爪0/body_photo复拍。A2 不附着、不计数；保留已有工件及第一/第二件等待阶段，可连续 A2，直至新目标走 A1。
-- 第一次按 `position1.Y≥0` 选左臂，否则选右臂。`pre` 由 `arm_positions.json` 配置；转躯干 J6 前不再额外发送双臂 J1 目标，第二次需要大角度转腰的目标发no并继续等待合法MQTT。`-0.10≤Y≤0.10 m` 首次抓取只将躯干 J6 送到左 `-0.5`／右 `+0.5 rad` 绝对目标；小角度幅值由 `scene.launch.py` 的 `body_j6_small_turn_rad` 配置，第二次右臂抓取 Y≥0.05 m 或左臂抓取 Y<-0.05 m 时发no继续等待，不进入抓取；背面首件在交接前过滤，合法目标才交接。Y 外边界由 `body_j6_y_min_m`／`body_j6_y_max_m` 配置。A1按原始 `position1.X`，A2按原始 `position2.X`，共用body_x_*参数：`X≤0.53 m` 躯干沿 body_base X 后移 `0.20 m`；`X≥body_x_forward_threshold_m`（当前 scene launch 为 0.82 m）前移 `0.25 m`；`0.70 m≤X<body_x_forward_threshold_m` 时不论 Y 均前移 `0.10 m`，中间区间阈值与距离由 `body_x_mid_*` 参数配置；X 分界分别由 `body_x_backward_threshold_m`／`body_x_forward_threshold_m` 配置，实际值以 `scene.launch.py` 为准。
+- 第一次按 `position1.Y≥0` 选左臂，否则选右臂。`pre` 由 `arm_positions_1216.json` 配置；转躯干 J6 前不再额外发送双臂 J1 目标，第二次需要大角度转腰的目标发no并继续等待合法MQTT。`-0.10≤Y≤0.10 m` 首次抓取只将躯干 J6 送到左 `-0.5`／右 `+0.5 rad` 绝对目标；小角度幅值由 `scene.launch.py` 的 `body_j6_small_turn_rad` 配置，第二次右臂抓取 Y≥0.05 m 或左臂抓取 Y<-0.05 m 时发no继续等待，不进入抓取；背面首件在交接前过滤，合法目标才交接。Y 外边界由 `body_j6_y_min_m`／`body_j6_y_max_m` 配置。A1按原始 `position1.X`，A2按原始 `position2.X`，共用body_x_*参数：`X≤0.53 m` 躯干沿 body_base X 后移 `0.20 m`；`X≥body_x_forward_threshold_m`（当前 scene launch 为 0.82 m）前移 `0.25 m`；`0.70 m≤X<body_x_forward_threshold_m` 时不论 Y 均前移 `0.10 m`，中间区间阈值与距离由 `body_x_mid_*` 参数配置；X 分界分别由 `body_x_backward_threshold_m`／`body_x_forward_threshold_m` 配置，实际值以 `scene.launch.py` 为准。
 - A1 中 `position1` 到 `position2` 后直接张开已使能的抓取侧夹爪到 27 mm 或满足电流保持条件、自动附着并回退。回退到 `position1` 后不额外发送抓取臂 J1 目标，直接按最新反馈将躯干 J4 增加 `0.25 rad`，再到 `pre`；第一次必须回 `body_photo`（恢复 `body_photo` 走 `/gento_control/body/target_pose` 直线轨迹）。
-- 首件正面：第二件由另一臂抓，不交接。首件背面：收到第二条目标后先交接首件；第二条 Y 在原抓取臂允许范围内时双臂回 pre、躯干回 body_photo 后由原臂抓第二件，超范围时发送no继续等待，尚未交接则不启动交接。第二次转 J6 的阈值和目标见 `抓取流程2.0.txt`；不要凭记忆改符号或边界。
+- 默认开启调姿时首件背面先交接，正面直接调姿，完成后回 body_photo 请求第二件。首件先放，腾出另一臂再处理第二件。关闭调姿时沿用原流程。
 - 自动抓取最终收尾时躯干六轴回零、双臂到 `home`，夹爪保持当前开度。`/scene/status` 为 `std_msgs/msg/String`，其 `data` 是 JSON，默认以 2 Hz（`status_publish_rate_hz:=2.0`）持续发布，状态变化时也会立即发布：`state` 为 `running`／`scrap_success`／`failed`，附带 `workpieces: {left, right}`（值为 `front`/`back`/`null`）；双臂到 `home` 后，两件均抓取发 `scrap_success`、`completed_grasps=2`，第二件跳过发 `scrap_success`、`completed_grasps=1`，错误用 `failed` 和 `reason`；`event` 不再发布，具体步骤见 scene 节点日志。状态表示程序流程，不证明实物抓牢。
 
 - A1接近选优：a1_rank_candidates默认true且allow_tool_z_rotation=true时，position1运动下发前比较最多24个局部Z候选的完整PTP轨迹；先验硬约束再按关节变化/限位/已启用Y边界余量评分。只执行所选方案，需control返回a1_choice后场景锁定姿态；并非完整抓取/环境碰撞规划，A2不变。候选校验/评分复用本候选的成对FK样本，保持逐点硬检查；下发前仍独立重验最终轨迹，不跨任务缓存。
@@ -47,6 +47,12 @@
 - 用户通常用中文交流。变更后说明改了什么、怎样验证、是否部署；没有实测就明确写未实测。
 
 ## 最近交接记录
+
+### 2026-12-17：工件调姿与放置
+
+- 按用户要求默认加载 arm_positions_1216.json，支持躯干直线及 PTP。workpiece_transition.yaml 配置外夹、J5 分段调姿和重新内撑。首件优先放置，按固定安装姿态和持件变换计算目标，到上方 5 cm 后直线下降。同步流程文档。
+- scene 本机构建通过，1031 项测试通过，既有 0.86/0.82 配置预期差异 1 项失败。隔离 ROS 启动使用模拟 MQTT，未部署到 tianji。待验证真实消息、外夹接触范围、双臂间隙及卡入精度。
+
 
 ### 2026-12-17：删除旧放置预设
 
@@ -118,19 +124,6 @@
 
 - 用户将仅Y越界受限A1的工具尖端边界改为左Y≤原始position2.y、右Y≥原始position2.y；肘部左≤position2.y−3cm/右≥position2.y+3cm保持。共享tip_limit_y仅无A2高侧profile时取消2cm余量，故候选筛选/评分、control全轨迹和driver检查同步生效；越界A2高侧±2cm边界保持。同步分类、流程/图及README/话题/优化。
 - 169项控制/驱动相关测试及837项scene测试通过，新增两臂旧2cm余量内的越界拒绝、边界包含及A2仍保留2cm回归；修正既有几何复用测试按profile取尖端边界。两包本地构建、Python编译及diff检查通过。未部署、未发送实机运动命令、未实机验证。
-
-
-### 2026-12-10：三个流程动作参数迁入YAML
-
-- 用户要求A1/普通A2/outside_A2动作配置表并移除launch重复参数。新增三个ROS参数文件（scene_vision_targets.ros__parameters），保留原launch实际数值，共用躯干/交接项仅在A1.yaml定义；launch按文件加载、不再以字典覆盖动作参数，新增三文件路径入口；缺失/空文件/跨文件重复参数拒绝启动。setup.py安装三YAML。
-- 新增动作参数及范围校验，普通A2八点所有位移、重置夹爪，越界A2接近高度/J7绝对目标/夹爪，A1夹爪（含交接接收侧）/J4增量/遮挡回退抬高/进给重试数接入代码；预览同步。保留流程顺序/模式、现有安全检查，pre/body_photo/outside预设仍在arm_positions.json、范围仍在workpieceRange.yaml。同步README/流程/分类/优化/话题及run_scene帮助。
-- 837项scene测试、scene本地构建、Python编译、shell语法及diff检查通过；覆盖动作参数边界及非默认八点/J7/J4/夹爪重置。真实ROS解析核对47项类型和值；三安装YAML与源文件一致；launch --show-args确认只有文件路径、已去除重复动作参数；缺文件/跨文件重复拒绝已验证。未部署、未启动机器人、未实机验证。
-
-
-### 2026-12-10：普通A2第6步下降8cm
-
-- 用户要求第6步下降6cm改8cm；仅普通A2 lowered.Z改forward.Z−0.080m，第7/8相对位移保持，故第6～8点均低2cm，末点相对起点Z+12cm（默认高侧Z+10.5cm）。同步流程文字/图、分类、launch注释、README及优化说明。
-- 752项scene测试、scene本地构建及diff检查通过，覆盖两臂八点位移及各下降量参数下的全路径高度。未部署、未发送运动命令、未实机验证。
 
 
 ### 2026-11-24～25：历史记录归档

@@ -1,5 +1,19 @@
 当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用A3.yaml；专用参数统一使用a3_*，控制约束profile统一为a3_high_side。
 
+## 工件调姿和放置（2026-12-17）
+
+默认点位文件为 `arm_positions_1216.json`，行位姿按 `body_pose` 走直线，放置拍照位按 `body_pose_ptp` 走 PTP。通过 `transition_config_file` 加载 `workpiece_transition.yaml`。将 `workpiece_transition_enabled` 设为 false 可切回原视觉调姿和交接时序。
+
+默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。
+
+躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 45 mm，沿 body_base Z 上升 50 mm，再向 0 mm 闭合。只有新命令反馈触发电流保持、实际开度在 (2,43) mm 且与保持目标偏差不超过 2 mm 时才允许原夹爪收回。空夹、提前遇阻或缺失反馈时停止。电流保持不能证明实物夹牢。
+
+工件保持在松开前的估计位姿。根据实测法兰到工件旋转四元数 (x,y,z,w)，计算 J5 目标为当前 J5 加目标工具角（左 4.072°、右 177.9345°）加 2 atan2(z,w)，统一单位并按整圈归一化，限制在 ±170°。仅转 J5，每段最多 90°，其余轴按反馈保持。超过允许的预测残差则在解除内撑前拒绝。J5 运动期间外夹保持丢失时请求驱动停止。
+
+原夹爪张开 27 mm 到位或满足电流保持条件后，用实际法兰反馈重建附着关系。辅助臂张开 45 mm，退回上升前的位姿，收回 0 mm，再双臂回 pre。调姿期间不增加抓取或坑位计数。
+
+首次使用需实测外夹开度窗口、保持电流和重夹滑移。调姿记录只在本次进程内有效。可核对日志 `alignment_j5_planned`、`alignment_regrasped`、`alignment_completed` 和 `place_orientation_check`。默认 `max_place_correction_deg` 为 10°，超限停止。更换过渡点、工件或躯干朝向后须复核夹持角和安装四元数。
+
 ## 动作配置文件（当前入口）
 
 A1、普通A2和仅Y越界高倾角A3的动作量已集中到`ros2_ws/src/scene/config/`下的三个ROS参数文件，启动时实际加载；不再在`scene.launch.py`重复定义这些默认值或同名launch参数。
@@ -14,7 +28,7 @@ A1、普通A2和仅Y越界高倾角A3的动作量已集中到`ros2_ws/src/scene/
 
 修改YAML并重新启动scene后生效；使用安装目录启动时先构建/部署以更新配置。原`interval:=...`、`grasp_tilt_threshold_deg:=...`、`a2_*:=...`、`body_x_*:=...`等已迁移动作参数的launch覆盖方式已移除；要临时换一套配置，使用`a1_config_file:=/绝对路径/A1.yaml`、`a2_config_file:=/绝对路径/A2.yaml`、`a3_config_file:=/绝对路径/A3.yaml`。同一参数只定义一次；文件缺失、为空、格式不符或三个文件间参数重复时拒绝启动。
 
-启动方式仍为`run_all_first.sh`/`run_all_second.sh`，独立启动仍用`ros2 launch scene scene.launch.py`。launch保留配置文件路径、MQTT/HTTP、dry_run、状态发布、工具标定等通用入口。动作顺序和PTP/直线模式仍由状态机定义；pre/body_photo/outside预设关节角仍在arm_positions.json，矩形范围仍在workpieceRange.yaml。硬件关节/速度/加速度保护和既有肘部/尖端Y安全检查没有改成可关闭开关，仍按原逻辑执行；YAML不代表完整护栏碰撞模型。
+启动方式仍为`run_all_first.sh`/`run_all_second.sh`，独立启动仍用`ros2 launch scene scene.launch.py`。launch保留配置文件路径、MQTT/HTTP、dry_run、状态发布、工具标定等通用入口。动作顺序和PTP/直线模式仍由状态机定义；pre/body_photo/outside预设关节角仍在arm_positions_1216.json，矩形范围仍在workpieceRange.yaml。硬件关节/速度/加速度保护和既有肘部/尖端Y安全检查没有改成可关闭开关，仍按原逻辑执行；YAML不代表完整护栏碰撞模型。
 
 # scene: MQTT 视觉目标到双臂位姿命令
 
@@ -42,7 +56,7 @@ control保持同一任务ID/忙状态和原始绝对目标，从新snapshot重�
 仅Y越界高倾角正/背面：预备位→目标上方3cm→下降到目标→J7归零→复拍（2026-12-10，尚未部署）
 触发仍为原始position2.X范围内含边界、Y严格越界、标签“无遮挡正面”或“无遮挡背面”、较小倾角α>45°，无方位角条件。保留原A2选臂、第二件Y超限发no等待/背面首件合法目标后交接及躯干准备；范围内普通A2继续原八段拨动，本分支不执行八段拨动。
 仅该越界高倾角分支的躯干X使用原始position2.X：0.70≤X≤0.84m前移0.10m，X>0.84m前移0.25m；两项独立阈值为a3_body_x_mid_threshold_m=0.70、a3_body_x_forward_threshold_m=0.84。距离仍复用body_x_mid_forward_m/body_x_forward_m；X≤原后移阈值（默认0.53m）后移0.20m、其余低于0.70m不前移。普通范围内A2及所有A1仍使用原body_x_*分界（launch大前移为X≥0.82m），不受新阈值影响。
-躯干准备完成后，按最终操作臂到arm_positions.json的outside_grasp_left_high_inclination或outside_grasp_right_high_inclination，等待completed，每条新目标一次。沿用夹爪0mm到位准备；读取本臂新鲜实际法兰反馈，使用实际姿态和tool_tip_offset_z_m计算工具尖端当前坐标及平移量，正面使用162mm大圆真实高侧H，最终目标T从H水平朝低侧/圆心内移1cm（a3_high_side_inset_m默认0.010m）；背面新增使用80mm小圆筒端面真实高侧H，T=H，不水平内移，直径参数a3_back_diameter_m默认0.080m。背面按用户确认直接将原始position2视为小圆筒端面圆心，原始orientation定义端面平面，不添加65mm高度或其他轴向补偿。两种目标均保持对应真实H.Z。保持实际反馈姿态先直线到T正上方3cm；完成后相同XY及首段锁定姿态直线下降3cm到T。不再水平外退1cm，也不再使用圆心Z+2cm/5cm；不搜索/旋转工具姿态。H的XYZ均由原始MQTT position2和orientation计算：令朝上法线n=R(q)×Z（若nz<0则翻转），h=sqrt(nx²+ny²)、r=直径/2（正面默认0.081m，背面小圆筒默认0.040m），H=(position2.x−r×nz×nx/h,position2.y−r×nz×ny/h,position2.z+r×h)。水平工件无唯一高侧则拒绝，竖直平面最高点可计算。
+躯干准备完成后，按最终操作臂到arm_positions_1216.json的outside_grasp_left_high_inclination或outside_grasp_right_high_inclination，等待completed，每条新目标一次。沿用夹爪0mm到位准备；读取本臂新鲜实际法兰反馈，使用实际姿态和tool_tip_offset_z_m计算工具尖端当前坐标及平移量，正面使用162mm大圆真实高侧H，最终目标T从H水平朝低侧/圆心内移1cm（a3_high_side_inset_m默认0.010m）；背面新增使用80mm小圆筒端面真实高侧H，T=H，不水平内移，直径参数a3_back_diameter_m默认0.080m。背面按用户确认直接将原始position2视为小圆筒端面圆心，原始orientation定义端面平面，不添加65mm高度或其他轴向补偿。两种目标均保持对应真实H.Z。保持实际反馈姿态先直线到T正上方3cm；完成后相同XY及首段锁定姿态直线下降3cm到T。不再水平外退1cm，也不再使用圆心Z+2cm/5cm；不搜索/旋转工具姿态。H的XYZ均由原始MQTT position2和orientation计算：令朝上法线n=R(q)×Z（若nz<0则翻转），h=sqrt(nx²+ny²)、r=直径/2（正面默认0.081m，背面小圆筒默认0.040m），H=(position2.x−r×nz×nx/h,position2.y−r×nz×ny/h,position2.z+r×h)。水平工件无唯一高侧则拒绝，竖直平面最高点可计算。
 两段直线均成功后读取新鲜实际七轴反馈，前六轴保持反馈值，仅J7设0rad；通过受限String话题/gento_control/{left|right}/target_joints_elbow发送全七轴目标。J7整个插值轨迹含起点也必须通过肘部/尖端检查；只有J7完成后才操作臂pre→夹爪0mm到位→躯干直线body_photo→向waitingforphoto发送grasp复拍。无附着、无计数，保留首/第二件等待及其他臂已有工件。
 安全边界使用各自真实边沿H.y（正面大圆、背面小圆筒），不能用正面内移后T.y替代；目标不使用普通A2的a2_push_outside_m或a2_push_distance_m。左肘Y<H_y−0.03m、尖端Y≤H_y+0.02m；右肘Y>H_y+0.03m、尖端Y≥H_y−0.02m。两段直线均走target_pose_elbow，逆解筛选及全轨迹检查；J7走target_joints_elbow、全轨迹检查后才上传。两者携带原始position2_y_m、实际tool_tip_offset_z_m和y_constraint={mode:a3_high_side,high_side_y_m:H_y}，不回退普通无约束话题。预备位、pre、躯干/交接沿用原关节/躯干控制。
 缺少新鲜位姿/关节反馈、缺预设/订阅者时拒绝继续；固定姿态首段或下降段在尚未执行时因无合法逆解（含关节限位）被rejected，操作臂先回pre，完成后躯干直线回body_photo，恢复原首/第二件等待阶段；不继续下降/J7；恢复完成向waitingforphoto发送非retained纯文本no并开放MQTT收件门控，继续等待合法目标，持件及计数保留。预备位/J7拒绝、其他拒绝、fault/stopped或已开始运动后失败仍停止；恢复步骤失败不继续，不更换姿态重试。dry_run仅展示尖端目标、预设和反馈姿态依赖，不伪造预备位到位后的法兰姿态。两项Y限制不是全臂/护栏碰撞模型，仍可能拒绝或发生其他部位碰撞，未实机验证。
@@ -103,7 +117,7 @@ Y<0且Y<y_min时要求θ≥178°或θ≤2°（镜像正Y配置）；Y>0且Y>y_ma
 2026-12-09部署状态：动态肘部边界及同侧outside_grasp预备位已部署到tianji，远端6个包构建成功，13项关键文件哈希核对一致。未启动机器人、未发送运动命令、未做实机验证。
 逆解过滤不满足约束的候选并搜索其他合法解；下发前检查整段规划轨迹（含起点），任一点违反即拒绝，不上传轨迹。当前起点已越限时也拒绝；模型/参数读取失败不降级为无约束运动。
 控制话题使用/gento_control/left或right/target_pose_elbow（直线）和target_pose_ptp_elbow（PTP）。pre、躯干、交接及最终home沿用原流程，不附加此限制。
-新增越界预备位：沿用当前pre及躯干准备，按最终操作臂到同侧outside_grasp_right（右）或outside_grasp_left（左）；首次A1选臂仍按position1.Y（关节角来自arm_positions.json，单位rad）。
+新增越界预备位：沿用当前pre及躯干准备，按最终操作臂到同侧outside_grasp_right（右）或outside_grasp_left（左）；首次A1选臂仍按position1.Y（关节角来自arm_positions_1216.json，单位rad）。
 等待该关节任务completed后才允许前往position1；同一目标的旋转重试、position2和回退不重复发送预备位。每条新接受的越界A1目标重新执行一次。
 该预备位使用现有关节轨迹控制；后续接近/进给/回退继续使用原肘部约束话题。预设缺失或无关节订阅者时在躯干准备前拒绝，预备位rejected/fault/stopped或超时不进入抓取；dry_run只预览。
 不满足A1/A2两项越界例外的目标按no规则处理。模型预测不等同实物碰撞检测，未做实机验证。
@@ -179,7 +193,7 @@ MQTT 视觉目标是 `body_base` 下的工件位姿；工件原点作为夹具�
 可在 `/scene/status` 查看总体 `state` 和工件状态 `workpieces`；失败时带 `reason`，具体步骤写入 scene 节点日志。状态消息默认以 2 Hz（`status_publish_rate_hz:=2.0`）持续发布，且在可见数据变化时立即发布。
 每条状态 JSON 的 `workpieces` 记录左右臂工件面向：`front` 为正面、`back` 为反面、`null` 为无工件。抓取夹爪确认后记录；背面件交接的原夹爪确认释放后，接收臂记为正面，原臂清空；人工 detach 后清空；自动收尾时保留。它只表示程序流程状态。
 
-A1 到达 `position2` 后，scene 直接向所选手臂夹爪发送 27 mm 命令（夹爪需已由启动脚本使能），等待夹爪到位或触发电流阈值并保持当前位置。电流保持可能发生在 27 mm 之前；这两种完成反馈都会自动记录工件附着并启动回退，无需手动调用附着服务。背面第一次抓取会回退到 `position1`、抓取臂 `pre`，再等待第二条 MQTT 目标。收到第二条目标后先让躯干回零并完成首件双臂交接。交接臂退回后，若第二件在原抓取臂允许的 Y 范围内，双臂回 `pre`、躯干回 `body_photo`，再执行暂存目标；若超范围，双臂同步回 `pre`，跳过 `body_photo`，再执行最终回零、双臂 `home` ，夹爪保持当前开度。第二件即使是背面也不再交接。第二条若选中另一臂，则跳过第二次抓取并收尾。左抓取交接使用 `left_post_grasp_joints` 和 `right_handover_joints`，右接收臂沿 +Y 靠近 6.5 cm；右抓取交接使用 `right_post_grasp_joints` 和 `left_handover_joints`，左接收臂沿 -Y 靠近 6.3 cm。正面模式第一次抓取后等待第二条 MQTT 目标；同侧目标跳过第二次抓取并进入收尾，另一侧的无遮挡正面或无遮挡背面目标完成第二次抓取后进入收尾，不进行交接。收尾依次让躯干回零、双臂同步回 `home`、夹爪保持当前开度。每段运动均等待完成反馈才继续。
+A1 到达 `position2` 后，scene 直接向所选手臂夹爪发送 27 mm 命令（夹爪需已由启动脚本使能），等待夹爪到位或触发电流阈值并保持当前位置。电流保持可能发生在 27 mm 之前；这两种完成反馈都会自动记录工件附着并启动回退，无需手动调用附着服务。默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。
 
 scene 将所选绕轴角和法兰到夹具尖端的偏移作为固定变换，
 每次收到该手臂的新鲜法兰位姿，就在 `/scene/workpiece_pose` 发布工件在 `body_base` 下的估计位姿。
@@ -203,16 +217,16 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 该位姿由当前法兰位姿和夹取/交接时记录的完整相对变换推算，不是工件的独立视觉测量；前提是工件夹取后相对夹具不滑动。分别订阅 `/scene/workpiece_pose/left` 与 `/scene/workpiece_pose/right` 可区分两侧工件；原 `/scene/workpiece_pose` 保留最近一次抓取或交接所跟踪的工件位姿。
 附着期间只在第一次抓取完成并进入 `awaiting_second_target` 状态时接收第二条无遮挡正面、无遮挡背面或竖直 MQTT 目标（按 A1/A2 分流）；其他阶段不接收新目标。
 
-左右臂关节预设写在 `config/arm_positions.json`，单位弧度。`left` 或 `right` 单独出现时只控制该臂；两侧都有时同步发送双臂目标。躯干 TCP 位姿使用 `body_pose`（直线）或 `body_pose_ptp`（点到点），躯干关节目标使用 `body_joints`。当前编号：`0=init`、`1=pre`、`2=body_photo`、`3=body_home`、`6=row1_body_place_left`、`7=row1_body_place_right`、`8=row2_body_place_left`、`9=row2_body_place_right`、`10=body_place_photo`、`11=home`。
+左右臂关节预设写在 `config/arm_positions_1216.json`，单位弧度。`left` 或 `right` 单独出现时只控制该臂；两侧都有时同步发送双臂目标。躯干 TCP 位姿使用 `body_pose`（直线）或 `body_pose_ptp`（点到点），躯干关节目标使用 `body_joints`。当前编号：`0=init`、`1=pre`、`2=body_photo`、`3=body_home`、`6=row1_body_place_left`、`7=row1_body_place_right`、`8=row2_body_place_left`、`9=row2_body_place_right`、`10=body_place_photo`、`11=home`。
 
-`/scene/start place` 按 `/scene/status.workpieces` 中的正反面状态选件，双侧正面时先左臂，无工件状态时拒绝。坑位按 1～8 顺序使用；同一 scene 进程内继续计数，重启后从 1 开始。首件先通过小车 HTTP 确认到站，然后躯干到 `body_place_photo`，向 MQTT `waitingforphoto` 发布非 retained 文本 `place`，再等待新到达的、非 retained 的 `vs/workpiece/place_pose` MQTT。请求主题可用 `place_photo_request_topic` 参数覆盖：
+`/scene/start place` 按 `/scene/status.workpieces` 中的正反面状态选件，优先已调姿工件，无工件状态时拒绝。坑位按 1～8 顺序使用；同一 scene 进程内继续计数，重启后从 1 开始。首件先通过小车 HTTP 确认到站，然后躯干到 `body_place_photo`，向 MQTT `waitingforphoto` 发布非 retained 文本 `place`，再等待新到达的、非 retained 的 `vs/workpiece/place_pose` MQTT。请求主题可用 `place_photo_request_topic` 参数覆盖：
 
 ```json
 {"position1":{"x":0.5,"y":0.2,"z":0.6},"orientation":{"x":0,"y":1,"z":0,"w":0}}
 ```
 
-目标是 `body_base` 下工件最终位姿。按当前坑位选躯干行位姿：1～4 号坑用 `row1_body_place_left/right`，5～8 号坑用 `row2_body_place_left/right`；左右后缀由放置臂决定。持有臂到 `place.yaml` 中的 `place_left_transition_point` 或 `place_right_transition_point`（七轴弧度值，缺少任一侧时拒绝自动放置），结合工件与法兰的固定变换，通过 `/gento_control/{side}/target_pose_ptp` 将工件调到视觉完整姿态，终点保持工件原点位置不变，各轴由逆解决定。再保持法兰姿态到目标上方 5 cm，等待 `interval`，下降、夹爪闭合到 0 mm、直线退回悬停点并到该臂 `pre`。若只剩背面件，躯干回 `body_home`，交接给空手并记为正面，双臂同步回 `pre` 后继续。全部放完，躯干回 `body_home`、双臂回 `home`，`/scene/status.state=place_success`。缺少工件跟踪、控制拒绝或反馈故障时停止；完成状态不证明实物放置成功。
-修改配置后重新启动 scene；也可用 `arm_positions_file:=/绝对路径/arm_positions.json`
+放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。 全部放完后躯干回 body_home、双臂回 home，发布 place_success。
+修改配置后重新启动 scene；也可用 `arm_positions_file:=/绝对路径/arm_positions_1216.json`
 指定另一份文件。通过 `/scene/arm_position`（`std_msgs/msg/Int8`）发送编号；
 双臂关节姿态作为同一个任务发送，左右臂使用同一轨迹时间线；躯干位姿直接发送到
 `/gento_control/body/target_pose`，`body_pose_ptp` 发到 `/gento_control/body/target_pose_ptp`；编号 2 的 `body_photo` 例外，按配置位姿发到 `/gento_control/body/target_pose` 走直线。若此时 J6 偏离 0 超过 0.01 rad，先按最新反馈将 J4 增加 0.15 rad，再执行位姿目标。躯干关节预设发送到 `/gento_control/body/target_joints`。任一步失败即停止。
@@ -234,7 +248,7 @@ ros2 topic pub --once /scene/start std_msgs/msg/String '{data: end}'
 原来的两个单独命令继续可用。
 在执行 `ros2 topic pub --once /scene/start ...` 的终端按 Ctrl+C，只会退出这个一次性发布进程；如果 scene 已接收消息，动作会继续。若在运行 `run_all_first.sh` / `run_all_second.sh` 的终端按 Ctrl+C，脚本向两个 launch 发 SIGINT，driver 关闭时会尝试停止正在进行的运动，夹爪节点关闭时会尝试禁用电机；必须查看设备反馈确认停止，不能把 Ctrl+C 当作实体急停。需要立即中断运动时，使用实体急停或向 `/gento_driver/stop` 发布 `std_msgs/msg/Empty`。
 
-随 `scripts/run_real_robot.sh` 启动时，使用 `arm_positions_file:=/绝对路径/arm_positions.json` 覆盖配置。
+随 `scripts/run_real_robot.sh` 启动时，使用 `arm_positions_file:=/绝对路径/arm_positions_1216.json` 覆盖配置。
 
 通过 scene 节点日志观察 `arm_position_sent` 和
 `arm_position_completed`。启动或更新代码后需要重新构建并重启 scene 节点。
@@ -281,7 +295,7 @@ ros2 topic pub --once /scene/body_move std_msgs/msg/Int8 '{data: 2}'
 - 默认服务 `http://6.6.7.6:8092`，参数 `car_http_base_url`、`car_http_timeout_s`（默认 20 秒）。不再发布 `/scene/carPosition`，不再使用 `/parking_completed` 或 ROS 停车位的 1 Hz 重发。
 - 抓取成功收尾（含第二件跳过）后，立即按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
 - accepted 后每 0.5 秒 GET /status?requestId=...；小车行驶/对位/暂停及通信异常期间，scene 阻止后续机械臂动作。只有匹配当前 requestId 和 station 的 arrived 才能继续。抓取后行车期间收到 /scene/start place 时记住该请求，等 arrived 后才启动放置动作；自动循环中无需发送 place，到站后自动启动放置；单独手动grasp流程仍可发送place。
-- 第一件先确认 HTTP arrived，再到 body_place_photo、发送 MQTT waitingforphoto=place。放完一件回 pre 后：另一件正面先到 body_place_photo，再请求下一站并等 arrived，然后发 MQTT place；另一件背面先 body_home 交接、接收臂退回、双臂 pre，再请求下一站并等 arrived，然后到 body_place_photo、发 MQTT place。
+- 调姿后的每一件先确认 HTTP arrived，再到 body_place_photo 并向 waitingforphoto 发送 place。
 - 坑位 1/5、2/6、3/7、4/8：右臂站点 S1、S2、S3、S4；左臂 S2、S3、S4、S5。新站点用新 requestId；同站点保留原请求并重新查询 /status，不重复发 /goto。例如双手正面放 1/2 号坑都在 S2，小车不换站。
 - /goto 超时或 busy：保留原 requestId 和站点，1 秒后重试，避免重复调度。/status 断线时继续等待查询，绝不当作已到站。unknown 时先重新查 /ready，通过后换新 requestId 请求目标站点。failed/canceled/rejected 或响应不匹配时暂停并报告 failed，保留当前放置队列。
 - 处理小车异常后，可手动调用 `/scene/car_retry`（std_srvs/srv/Trigger）重新查询/请求：拒绝的 goto 保留编号，已终止的 failed/canceled 在 ready 后换编号。恢复到站后继续原步骤。程序退出不会自动调用 /cancel，小车按协议可继续到站；/cancel 不属于急停。

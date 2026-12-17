@@ -9,7 +9,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def validate_flow_files(context):
     from pathlib import Path
     import yaml
-    names = ('a1_config_file', 'a2_config_file', 'a3_config_file', 'place_config_file')
+    names = ('a1_config_file', 'a2_config_file', 'a3_config_file', 'place_config_file', 'transition_config_file')
     seen = set()
     for name in names:
         path = Path(LaunchConfiguration(name).perform(context))
@@ -38,8 +38,9 @@ def generate_launch_description():
         DeclareLaunchArgument('a2_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'A2.yaml'])),
         DeclareLaunchArgument('a3_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'A3.yaml'])),
         DeclareLaunchArgument('place_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'place.yaml'])),
+        DeclareLaunchArgument('transition_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'workpiece_transition.yaml'])),
         DeclareLaunchArgument('arm_positions_file',
-                              default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'arm_positions.json'])),
+                              default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'arm_positions_1216.json'])),
         DeclareLaunchArgument('workpiece_range_file',
                               default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'workpieceRange.yaml'])),
         DeclareLaunchArgument('mqtt_host', default_value='127.0.0.1'),
@@ -63,7 +64,8 @@ def generate_launch_description():
                  LaunchConfiguration('a1_config_file'),
                  LaunchConfiguration('a2_config_file'),
                  LaunchConfiguration('a3_config_file'),
-                 LaunchConfiguration('place_config_file'), {
+                 LaunchConfiguration('place_config_file'),
+                 LaunchConfiguration('transition_config_file'), {
                  'arm_positions_file': LaunchConfiguration('arm_positions_file'),
                  'workpiece_range_file': LaunchConfiguration('workpiece_range_file'),
                  'mqtt_host': LaunchConfiguration('mqtt_host'),

@@ -19,10 +19,11 @@ from gripper.msg import GripperCommand, GripperState
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Int8, String
+from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions
+from .transition import Alignment, handover_steps, other as opposite_arm
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
@@ -47,6 +48,9 @@ class VisionTargets(Node):
         from .action_parameters import declare_actions
         declare_actions(self)
         joint_array = rclpy.parameter.Parameter.Type.DOUBLE_ARRAY
+        self.alignment = None
+        if self.declare_parameter('workpiece_transition_enabled', False).value:
+            self.alignment = Alignment(self, joint_array)
         self.place_transition_points = {
             'left': self.declare_parameter('place_left_transition_point', joint_array).value,
             'right': self.declare_parameter('place_right_transition_point', joint_array).value,
@@ -103,7 +107,7 @@ class VisionTargets(Node):
         self.declare_parameter('handover_y_offset_m', .065)
         self.declare_parameter('left_handover_y_offset_m', .063)
         self.declare_parameter('arm_positions_file',
-                               str(Path(get_package_share_directory('scene')) / 'config' / 'arm_positions.json'))
+                               str(Path(get_package_share_directory('scene')) / 'config' / 'arm_positions_1216.json'))
         self.declare_parameter('workpiece_range_file',
                                str(Path(get_package_share_directory('scene')) / 'config' / 'workpieceRange.yaml'))
         host = self.get_parameter('mqtt_host').value
@@ -262,7 +266,8 @@ class VisionTargets(Node):
         self.post_grasp_targets = []
         self.post_grasp_dual_pending = False
         self.gripper_pending = None
-        self.gripper_states = {}
+        if self.alignment:
+            self.alignment_stop = self.create_publisher(Empty, '/gento_driver/stop', 1)
         self.workpiece_relative = None
         self.place_actions = []
         self.place_step = None
@@ -495,7 +500,10 @@ class VisionTargets(Node):
             raise ValueError(f'No {side} workpiece attachment for pose publishing')
         flange_position = tuple(getattr(flange.pose.position, axis) for axis in 'xyz')
         flange_orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
-        if relative is not None:
+        alignment = getattr(self, 'alignment', None)
+        if alignment and alignment.owner == side and alignment.fixed_pose is not None:
+            position, orientation = alignment.fixed_pose
+        elif relative is not None:
             position, orientation = compose_pose(flange_position, flange_orientation, relative)
         else:
             # Legacy/manual records only; new captures always store full relative poses.
@@ -587,6 +595,8 @@ class VisionTargets(Node):
                     if not hasattr(self, 'workpiece_faces'):
                         self.workpiece_faces = {'left': None, 'right': None}
                     label = getattr(self, 'vision_label', None)
+                    if getattr(self, 'alignment', None):
+                        self.alignment.ready.discard(side)
                     self.workpiece_faces[side] = ('front' if label == '无遮挡正面' else
                                                   'back' if label == '无遮挡背面' else None)
                     _, retreat_position, retreat_orientation = self.position1_goal
@@ -681,6 +691,20 @@ class VisionTargets(Node):
         return True
 
     def on_gripper_state(self, side, message):
+        alignment = getattr(self, 'alignment', None)
+        if alignment:
+            # Reject delayed samples even if the callback itself just ran.
+            stamp_ns = message.stamp.sec * 10**9 + message.stamp.nanosec
+            age_ns = self.get_clock().now().nanoseconds - stamp_ns
+            if not 0 <= age_ns <= self.max_arm_pose_age_ns:
+                return
+            alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+            if self.place_active and alignment.support_id is not None and side != alignment.owner:
+                try:
+                    alignment.check_support()
+                except ValueError as exc:
+                    VisionTargets.fail_alignment(self, str(exc))
+                    return
         if side in getattr(self, 'parallel_gripper_pending', {}):
             sent_at = self.parallel_gripper_pending[side]
             if time.monotonic() - sent_at < .1:
@@ -738,6 +762,22 @@ class VisionTargets(Node):
                                  math.isfinite(message.position_m) and
                                  math.isfinite(message.target_position_m) and
                                  abs(message.position_m - message.target_position_m) <= .002)
+        if alignment and alignment.command is not None:
+            try:
+                if not alignment.grip_done(self, step, side, message, at_target):
+                    return
+            except ValueError as exc:
+                VisionTargets.fail_alignment(self, str(exc))
+                return
+            alignment.command = None
+            self.gripper_pending = None
+            self.place_actions.pop(0)
+            self.place_step = None
+            self.state = 'next'
+            self.next_at = time.monotonic() + .2
+            self.report('alignment_gripper_completed', arm=side, step=step,
+                        command_id=message.command_id, position_m=message.position_m)
+            return
         if not (at_target or held_by_current_limit):
             return
         self.gripper_pending = None
@@ -748,6 +788,8 @@ class VisionTargets(Node):
                                                 ('handover_grasp', side),
                                                 ('handover_release', side)):
             kind = self.place_step[0]
+            if alignment and kind in ('release', 'handover_release'):
+                alignment.ready.discard(side)
             if kind == 'handover_grasp':
                 source = 'right' if side == 'left' else 'left'
                 if source not in self.workpiece_attachments:
@@ -1041,6 +1083,8 @@ class VisionTargets(Node):
             getattr(self, 'workpiece_grasp_records', {}).clear()
             self.grasp_workpiece_pose = None
             self.grasp_target = None
+            if getattr(self, 'alignment', None):
+                self.alignment.ready.clear()
             self.front_grasp_arms.clear()
             self.back_first_arm = None
             self.back_empty_place_pending = False
@@ -1372,9 +1416,27 @@ class VisionTargets(Node):
             return False
         return True
 
+    def fail_alignment(self, reason):
+        if self.state in ('waiting', 'reconnect_waiting') and self.place_step == ('align_j5', self.alignment.owner):
+            self.alignment_stop.publish(Empty())
+        self.alignment.command = None
+        self.place_actions.clear()
+        self.gripper_pending = None
+        self.place_step = None
+        self.place_active = False
+        self.state = 'fault'
+        self.report('rejected', reason=reason)
+
+    def front_to_place(self):
+        sides = [side for side in ('left', 'right') if self.workpiece_faces[side] == 'front']
+        alignment = getattr(self, 'alignment', None)
+        if alignment:
+            sides.sort(key=lambda side: side not in alignment.ready)
+        return sides[0] if sides else None
+
     def update_car_position(self):
         faces = self.workpiece_faces
-        side = next((arm for arm in ('left', 'right') if faces[arm] == 'front'), None)
+        side = VisionTargets.front_to_place(self)
         if side is None:
             source = next((arm for arm in ('left', 'right') if faces[arm] == 'back'), None)
             if source is not None:
@@ -1454,7 +1516,9 @@ class VisionTargets(Node):
                     ('row2_body_place_right', 'body_pose_ptp'),
                     ('home', 'left'), ('home', 'right'),
                     ('pre', 'left'), ('pre', 'right'))
-        if any(key not in self.arm_positions for key in required):
+        if any((name, kind) not in self.arm_positions and
+               (kind != 'body_pose_ptp' or (name, 'body_pose') not in self.arm_positions)
+               for name, kind in required):
             self.report('rejected', reason='Place presets are incomplete')
             return
         if not any(face in ('front', 'back') for face in self.workpiece_faces.values()):
@@ -1492,7 +1556,11 @@ class VisionTargets(Node):
             self.place_actions = [('body_joints', 'body_home'), ('dual_home', 'home')]
         else:
             faces = self.workpiece_faces
-            side = next((side for side in ('left', 'right') if faces[side] == 'front'), None)
+            side = VisionTargets.front_to_place(self)
+            alignment = getattr(self, 'alignment', None)
+            if alignment and side and side not in alignment.ready:
+                alignment.begin(self, side, first=False)
+                return
             if side is not None:
                 self.place_mode = 'placement'
                 self.place_side = side
@@ -1514,18 +1582,33 @@ class VisionTargets(Node):
                     receiving = 'right' if source == 'left' else 'left'
                     if faces[receiving] is not None:
                         raise ValueError('Cannot hand over a back workpiece: receiving arm is occupied')
+                    if alignment:
+                        alignment.begin(self, source, first=False)
+                        return
                     self.place_mode = 'handover'
                     self.place_side = source
-                    self.place_actions = [
-                        ('body_joints', 'body_home'),
-                        ('handover_source', source), ('handover_receiver', receiving),
-                        ('handover_approach', receiving), ('handover_grasp', receiving),
-                        ('handover_release', source), ('handover_retreat', receiving),
-                        ('dual_pre', 'pre')]
+                    self.place_actions = handover_steps(source)
         VisionTargets.send_place_next(self)
 
     def send_place_next(self):
         if not self.place_actions:
+            if self.place_mode in ('align_first', 'align_remaining'):
+                alignment = self.alignment
+                side = alignment.owner
+                alignment.ready.add(side)
+                self.report('alignment_completed', arm=side, mode=self.place_mode)
+                if self.place_mode == 'align_first':
+                    self.place_active = False
+                    self.front_grasp_arms = [side]
+                    self.back_first_arm = None
+                    xyz, q = VisionTargets.body_photo_pose(self.arm_positions)
+                    self.post_grasp_targets = [('aligned_photo', 'body_pose', xyz, q)]
+                    self.state = 'next'
+                    self.next_at = time.monotonic() + .2
+                else:
+                    self.place_after_handover = True
+                    VisionTargets.plan_next_place(self)
+                return
             if self.place_mode == 'placement' and self.place_target is None:
                 self.state = 'place_mqtt_wait'
                 result = self.mqtt.publish(self.place_photo_request_topic, 'place', qos=0, retain=False)
@@ -1562,20 +1645,31 @@ class VisionTargets(Node):
                         station=f'S{self.car_position_target}')
             self.report('place_waiting_for_parking', slot=self.place_slot, arm=detail)
             return
+        if kind in ('holder_open', 'holder_clamp', 'owner_release', 'owner_regrasp',
+                    'holder_release', 'holder_reset'):
+            self.alignment.send_grip(self, kind, detail)
+            return
         if kind in ('release', 'handover_release', 'handover_grasp'):
             target = getattr(self, 'a1_grasp_opening_m', .027) if kind == 'handover_grasp' else 0.
             if self.gripper_publishers[detail].get_subscription_count() == 0:
                 raise ValueError(f'No {detail} gripper subscriber for {kind}')
-            self.send_gripper(detail, target, f'place_{kind}_{detail}')
+            if self.send_gripper(detail, target, f'place_{kind}_{detail}') is False:
+                raise ValueError(f'Failed gripper command: {kind}')
             self.place_step = (kind, detail)
             return
         if kind == 'body_pose':
-            publisher = self.body_pose_ptp_publisher
-            xyz, q = self.arm_positions[detail, 'body_pose_ptp']
+            if (detail, 'body_pose') in self.arm_positions:
+                publisher = self.body_pose_publisher
+                xyz, q = self.arm_positions[detail, 'body_pose']
+            else:
+                publisher = self.body_pose_ptp_publisher
+                xyz, q = self.arm_positions[detail, 'body_pose_ptp']
         elif kind == 'body_joints':
             publisher = self.body_joint_publisher
         elif kind in ('dual_home', 'dual_pre'):
             publisher = self.dual_joint_publisher
+        elif kind in ('align_owner', 'align_helper', 'align_j5'):
+            publisher = self.joint_publishers[detail]
         elif kind in ('arm_preset', 'pre', 'handover_source',
                       'handover_receiver', 'handover_retreat'):
             publisher = self.joint_publishers[detail]
@@ -1602,13 +1696,19 @@ class VisionTargets(Node):
             target_offset = rotate_vector(q, offset)
             xyz = tuple(getattr(flange.pose.position, axis) + old - new
                         for axis, old, new in zip('xyz', current_offset, target_offset))
-        elif kind in ('approach', 'lower', 'retreat', 'handover_approach'):
+        elif kind in ('holder_up', 'holder_down', 'approach', 'lower', 'retreat', 'handover_approach'):
             publisher = self.target_publishers[detail]
             flange = self.current_arm_pose(detail)
             if flange is None:
                 raise ValueError(f'Fresh {detail} flange pose required for placement')
             q = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
-            if kind == 'handover_approach':
+            if kind == 'holder_up':
+                pos = flange.pose.position
+                self.holder_start = ((pos.x, pos.y, pos.z), q)
+                xyz = (pos.x, pos.y, pos.z + self.alignment.lift)
+            elif kind == 'holder_down':
+                xyz, q = self.holder_start
+            elif kind == 'handover_approach':
                 distance = (self.handover_y_offset_m if detail == 'right'
                             else -self.left_handover_y_offset_m)
                 xyz = (flange.pose.position.x, flange.pose.position.y + distance,
@@ -1617,6 +1717,11 @@ class VisionTargets(Node):
                 xyz, q = self.place_approach_pose
             else:
                 relative = self.workpiece_attachments[detail][1]
+                if getattr(self, 'alignment', None):
+                    if kind == 'approach':
+                        q = self.alignment.place_orientation(self, detail, q)
+                    else:
+                        q = self.place_approach_pose[1]
                 xyz = flange_place_target(self.place_target[0], q,
                                           self.tool_tip_offset_z_m,
                                           .05 if kind == 'approach' else 0.,
@@ -1627,7 +1732,8 @@ class VisionTargets(Node):
             raise ValueError(f'Unknown place step: {kind}')
         if publisher.get_subscription_count() == 0:
             raise ValueError(f'No control subscriber for place {kind}: {detail}')
-        if kind in ('body_pose', 'orientation', 'approach', 'lower', 'retreat', 'handover_approach'):
+        if kind in ('body_pose', 'orientation', 'approach', 'lower', 'retreat',
+                    'handover_approach', 'holder_up', 'holder_down'):
             command = PoseStamped()
             command.header.stamp = self.get_clock().now().to_msg()
             command.header.frame_id = 'body_base'
@@ -1645,6 +1751,9 @@ class VisionTargets(Node):
                 preset = 'pre' if kind == 'dual_pre' else 'home'
                 command.position = [*self.arm_positions[preset, 'left'],
                                     *self.arm_positions[preset, 'right']]
+            elif kind in ('align_owner', 'align_helper', 'align_j5'):
+                command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
+                command.position = list(self.alignment.joint_target(self, kind, detail))
             elif kind == 'arm_preset':
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
                 command.position = list(self.place_transition_points[detail])
@@ -1686,9 +1795,11 @@ class VisionTargets(Node):
         adjusted = tuple(value + delta for value, delta in zip(target[0], offset))
         self.place_target = (adjusted, target[1])
         row = f"{'row1' if self.place_slot <= 4 else 'row2'}_body_place_{side}"
-        self.place_actions = [('body_pose', row), ('arm_preset', side),
-                              ('orientation', side), ('approach', side), ('lower', side),
-                              ('release', side), ('retreat', side), ('pre', side)]
+        self.place_actions = [('body_pose', row), ('arm_preset', side)]
+        if not getattr(self, 'alignment', None):
+            self.place_actions.append(('orientation', side))
+        self.place_actions.extend([('approach', side), ('lower', side), ('release', side),
+                                   ('retreat', side), ('pre', side)])
         self.report('place_target_received', slot=self.place_slot, arm=side, row=row,
                     frame_id='body_base', workpiece_position=adjusted,
                     raw_workpiece_position=target[0], position_offset_m=offset,
@@ -2250,7 +2361,17 @@ class VisionTargets(Node):
                                     flow='A1' if step == 'occluded_body_photo_restore' else self.grasp_flow, next_state=self.state)
                         VisionTargets.request_grasp_photo(self)
                     else:
-                        if step in ('left_empty_home', 'right_empty_home'):
+                        if step == 'aligned_photo':
+                            self.state = 'awaiting_second_target'
+                            self.report('awaiting_second_target', required_arm=opposite_arm(self.front_grasp_arms[0]))
+                            VisionTargets.request_grasp_photo(self)
+                        elif (step == 'body_photo_restore' and getattr(self, 'alignment', None)
+                              and self.attached_workpiece and not self.alignment.ready):
+                            try:
+                                self.alignment.begin(self, self.attached_workpiece[0], first=True)
+                            except ValueError as exc:
+                                VisionTargets.fail_alignment(self, str(exc))
+                        elif step in ('left_empty_home', 'right_empty_home'):
                             self.state = 'idle'
                             self.report('empty_place_home_completed')
                             VisionTargets.start_place(self)
@@ -2466,6 +2587,13 @@ class VisionTargets(Node):
                 os.unlink(temporary)
 
     def tick(self):
+        alignment = getattr(self, 'alignment', None)
+        if alignment and self.place_active and alignment.support_id is not None:
+            try:
+                alignment.check_support()
+            except ValueError as exc:
+                VisionTargets.fail_alignment(self, str(exc))
+                return
         if self.state == 'grasp_station_check':
             VisionTargets.poll_grasp_station(self)
             return
@@ -2506,6 +2634,9 @@ class VisionTargets(Node):
             return
         if self.state == 'waiting':
             if time.monotonic() - self.sent_at > 120.:
+                if alignment and self.place_step == ('align_j5', alignment.owner):
+                    VisionTargets.fail_alignment(self, 'J5 alignment timed out')
+                    return
                 # Do not accept a new target while execution may still be in progress.
                 self.state = 'fault'
                 self.place_actions.clear()

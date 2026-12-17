@@ -748,3 +748,15 @@
 - 用户进一步明确仅第1段到起点上方10cm比较完整方案，后七段找到合法解即可。保留a2_rank_candidates默认true/allow_tool_z_rotation门控，首段比较最多24个工具局部Z朝向的完整PTP轨迹，按本段累计归一化关节变化选最小，45秒候选间预算。删除完整八段预规划及私有预测snapshot；第2～8段不评分、不提前求解，保持所选朝向，按实际反馈原安全校验后执行。
 - 控制ranked接口新增rank_flow=A2区分，拒绝旧a2_waypoints避免误用，选择回执仍a1_choice、a2_rank_scope=approach_only；无首段合法候选按原规则回pre/body_photo。普通A2轨迹及原安全检查保持，越界分支不变；同步流程/图、分类、README、话题和优化。
 - 752项scene测试、119项control测试及两包本地构建通过；覆盖仅首段消息、两臂选优及后七段锁定朝向、累计首段变化与折返、非法候选、取消/断连、预算及无解恢复。Python编译和diff检查通过；未部署、未发运动命令、未实机验证。
+
+### 2026-12-10：三个流程动作参数迁入YAML
+
+- 用户要求A1/普通A2/outside_A2动作配置表并移除launch重复参数。新增三个ROS参数文件（scene_vision_targets.ros__parameters），保留原launch实际数值，共用躯干/交接项仅在A1.yaml定义；launch按文件加载、不再以字典覆盖动作参数，新增三文件路径入口；缺失/空文件/跨文件重复参数拒绝启动。setup.py安装三YAML。
+- 新增动作参数及范围校验，普通A2八点所有位移、重置夹爪，越界A2接近高度/J7绝对目标/夹爪，A1夹爪（含交接接收侧）/J4增量/遮挡回退抬高/进给重试数接入代码；预览同步。保留流程顺序/模式、现有安全检查，pre/body_photo/outside预设仍在arm_positions.json、范围仍在workpieceRange.yaml。同步README/流程/分类/优化/话题及run_scene帮助。
+- 837项scene测试、scene本地构建、Python编译、shell语法及diff检查通过；覆盖动作参数边界及非默认八点/J7/J4/夹爪重置。真实ROS解析核对47项类型和值；三安装YAML与源文件一致；launch --show-args确认只有文件路径、已去除重复动作参数；缺文件/跨文件重复拒绝已验证。未部署、未启动机器人、未实机验证。
+
+
+### 2026-12-10：普通A2第6步下降8cm
+
+- 用户要求第6步下降6cm改8cm；仅普通A2 lowered.Z改forward.Z−0.080m，第7/8相对位移保持，故第6～8点均低2cm，末点相对起点Z+12cm（默认高侧Z+10.5cm）。同步流程文字/图、分类、launch注释、README及优化说明。
+- 752项scene测试、scene本地构建及diff检查通过，覆盖两臂八点位移及各下降量参数下的全路径高度。未部署、未发送运动命令、未实机验证。

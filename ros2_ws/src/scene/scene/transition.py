@@ -1,0 +1,249 @@
+"""Two-arm external support and axial regrasp, in body_base."""
+import math
+import time
+
+from .geometry import compose_pose, joint5_restore_waypoints, quaternion_multiply, relative_pose
+
+
+def other(side):
+    return 'right' if side == 'left' else 'left'
+
+
+def inverse(q):
+    return (-q[0], -q[1], -q[2], q[3])
+
+
+def angle_deg(q):
+    return math.degrees(2 * math.atan2(math.hypot(*q[:3]), abs(q[3])))
+
+
+def flange_pose(node, side):
+    message = node.current_arm_pose(side)
+    if message is None:
+        raise ValueError(f'Fresh {side} flange required for workpiece alignment')
+    pose = message.pose
+    return (tuple(getattr(pose.position, axis) for axis in 'xyz'),
+            tuple(getattr(pose.orientation, axis) for axis in 'xyzw'))
+
+
+def axial_target(relative_q, yaw_deg, current_j5, limit_deg):
+    """R_FW' = Rz(-delta) R_FW. Only full turns give equivalent fits."""
+    x, y, z, w = relative_q
+    if not all(map(math.isfinite, relative_q)) or math.hypot(w, z) < 1e-8:
+        raise ValueError('Cannot align opposed workpiece and tool axes with J5')
+    nominal = current_j5 + math.radians(yaw_deg) + 2 * math.atan2(z, w)
+    wrapped = math.remainder(nominal, math.tau)
+    limit = math.radians(limit_deg)
+    goal = max(-limit, min(limit, wrapped))
+    half = (current_j5 - goal) / 2
+    predicted = quaternion_multiply((0., 0., math.sin(half), math.cos(half)), relative_q)
+    return goal, predicted
+
+
+def residual_deg(relative_q, yaw_deg):
+    half = math.radians(yaw_deg) / 2
+    return angle_deg(quaternion_multiply((0., 0., math.sin(half), math.cos(half)), relative_q))
+
+
+def handover_steps(source):
+    receiver = other(source)
+    return [('body_joints', 'body_home'), ('handover_source', source),
+            ('handover_receiver', receiver), ('handover_approach', receiver),
+            ('handover_grasp', receiver), ('handover_release', source),
+            ('handover_retreat', receiver), ('dual_pre', 'pre')]
+
+
+class Alignment:
+    def __init__(self, node, array_type):
+        def array(name, size):
+            values = node.declare_parameter(name, array_type).value
+            if values is None or len(values) != size or not all(map(math.isfinite, values)):
+                raise ValueError(f'{name} requires {size} finite values')
+            return tuple(values)
+
+        def number(name, default, low, high):
+            value = node.declare_parameter(name, default).value
+            if not low <= value <= high:
+                raise ValueError(f'{name} must be within [{low}, {high}]')
+            return value
+
+        self.transition = {}
+        self.holder = {}
+        self.yaw = {}
+        for side in ('left', 'right'):
+            joints = array(f'{side}_workpiece_transition', 7)
+            if any(joints[4:]):
+                raise ValueError(f'{side}_workpiece_transition requires J5/J6/J7 zero')
+            self.transition[side] = joints
+            self.holder[side] = array(f'{side}_pre_workpiece_holder', 7)
+            self.yaw[side] = number(f'{side}_place_tool_yaw_deg', 0., -180., 180.)
+        self.installation = array('installation_xyzw', 4)
+        if abs(math.hypot(*self.installation) - 1.) > 1e-5:
+            raise ValueError('installation_xyzw must be a unit quaternion')
+        self.lift = number('holder_lift_m', .05, .001, .15)
+        self.opening = number('holder_open_m', .045, .005, .098)
+        self.min_contact = number('holder_min_contact_m', .002, .001, self.opening - .003)
+        self.regrasp = number('regrasp_open_m', .027, .005, .098)
+        self.limit = number('transition_j5_limit_deg', 170., 1., 170.)
+        self.max_error = number('max_place_correction_deg', 10., .01, 30.)
+        self.ready = set()
+        self.fixed_pose = None
+        self.owner = None
+        self.support_id = None
+        self.states = {}
+        self.command = None
+
+    def begin(self, node, source, first):
+        if node.workpiece_faces[other(source)] is not None:
+            raise ValueError('Alignment requires an empty supporting arm')
+        back = node.workpiece_faces[source] == 'back'
+        self.owner = other(source) if back else source
+        helper = other(self.owner)
+        self.ready.clear()
+        self.fixed_pose = None
+        self.support_id = None
+        node.place_mode = 'align_first' if first else 'align_remaining'
+        node.place_active = True
+        node.place_actions = handover_steps(source) if back else [('body_joints', 'body_home')]
+        node.place_actions.extend([
+            ('align_owner', self.owner), ('align_helper', helper),
+            ('holder_open', helper), ('holder_up', helper), ('holder_clamp', helper),
+            ('owner_release', self.owner), ('align_j5', self.owner),
+            ('owner_regrasp', self.owner), ('holder_release', helper),
+            ('holder_down', helper), ('holder_reset', helper), ('dual_pre', 'pre')])
+        node.state = 'next'
+        node.next_at = time.monotonic() + .2
+        node.report('alignment_started', arm=self.owner, helper=helper, first=first, back=back)
+
+    def feedback(self, side):
+        stamp, state = self.states.get(side, (0., None))
+        if (state is None or time.monotonic() - stamp > .5 or not state.valid
+                or state.error_code or not state.enabled or not math.isfinite(state.position_m)):
+            raise ValueError(f'Missing or invalid {side} gripper feedback for alignment')
+        return state
+
+    def supporting(self, state):
+        return (state.target_active and state.current_limit_reached and state.holding_position
+                and abs(state.position_m - state.target_position_m) <= .002
+                and self.min_contact < state.position_m < self.opening - .002)
+
+    def check_support(self):
+        if self.support_id is not None:
+            state = self.feedback(other(self.owner))
+            if state.command_id != self.support_id or not self.supporting(state):
+                raise ValueError('External grip lost during workpiece alignment')
+
+    def plan(self, node):
+        side = self.owner
+        joints = node.current_arm_joints(side)
+        if joints is None or max(abs(a-b) for a, b in zip(joints, self.transition[side])) > .005:
+            raise ValueError('Owner is not at calibrated coaxial regrasp position')
+        relative = node.workpiece_attachments.get(side, (None, None))[1]
+        if relative is None:
+            raise ValueError('Full workpiece attachment required for J5 alignment')
+        self.goal, predicted = axial_target(relative[1], self.yaw[side], joints[4], self.limit)
+        error = residual_deg(predicted, self.yaw[side])
+        if error > self.max_error:
+            raise ValueError(f'J5 cannot align workpiece: residual {error:.3f} deg')
+        # The restore helper takes the angle to undo, not the signed move.
+        self.waypoints = joint5_restore_waypoints(joints[4], math.degrees(joints[4] - self.goal))
+        self.previous = joints[4]
+        self.fixed_pose = compose_pose(*flange_pose(node, side), relative)
+        node.report('alignment_j5_planned', arm=side, target_rad=self.goal,
+                    yaw_deg=self.yaw[side], residual_deg=error)
+
+    def joint_target(self, node, kind, side):
+        if kind == 'align_owner':
+            body = node.current_body_joints()
+            if body is None or max(map(abs, body)) > .005:
+                raise ValueError('Alignment requires fresh feedback at zero torso joints')
+            return self.transition[side]
+        if kind == 'align_helper':
+            return self.holder[side]
+        self.check_support()
+        joints = node.current_arm_joints(side)
+        expected = list(self.transition[side])
+        expected[4] = self.previous
+        if joints is None or max(abs(a-b) for a, b in zip(joints, expected)) > .005:
+            raise ValueError('Coaxial position changed before J5 rotation')
+        released = self.feedback(side)
+        if not released.at_target or abs(released.position_m) > .002:
+            raise ValueError('Inner grip must remain closed during J5 rotation')
+        self.previous = self.waypoints.pop(0)
+        if self.waypoints:
+            node.place_actions.insert(1, ('align_j5', side))
+        return (*joints[:4], self.previous, *joints[5:])
+
+    def send_grip(self, node, kind, side):
+        self.check_support()
+        state = self.feedback(side)
+        if kind == 'holder_release':
+            owner_state = self.feedback(self.owner)
+            if not (owner_state.at_target and abs(owner_state.position_m - self.regrasp) <= .002
+                    or self.supporting(owner_state) and owner_state.position_m <= self.regrasp + .002):
+                raise ValueError('Lost inner grip before external release')
+        if kind == 'owner_release':
+            if self.support_id is None:
+                raise ValueError('Missing external grip confirmation')
+            self.plan(node)
+        if kind == 'owner_regrasp':
+            joints = node.current_arm_joints(side)
+            if joints is None or abs(joints[4] - self.goal) > .005:
+                raise ValueError('J5 did not reach alignment target')
+        target = {'holder_open': self.opening, 'holder_clamp': 0., 'owner_release': 0.,
+                  'owner_regrasp': self.regrasp, 'holder_release': self.opening,
+                  'holder_reset': 0.}[kind]
+        if not node.send_gripper(side, target, kind):
+            raise ValueError(f'Failed to command {side} at {kind}')
+        if kind == 'holder_release':
+            self.support_id = None
+        self.command = state.command_id
+        node.place_step = (kind, side)
+
+    def grip_done(self, node, kind, side, state, at_target):
+        if state.command_id <= self.command:
+            return False
+        if state.command_id != self.command + 1:
+            raise ValueError(f'Unexpected {side} gripper command during {kind}')
+        self.check_support()
+        if kind == 'holder_clamp':
+            if self.supporting(state):
+                self.support_id = state.command_id
+                return True
+            if at_target or state.current_limit_reached:
+                raise ValueError('External clamp missed workpiece or encountered early obstruction')
+            return False
+        if kind == 'owner_regrasp':
+            if not at_target:
+                if not state.current_limit_reached:
+                    return False
+                if not (self.supporting(state) and state.position_m <= self.regrasp + .002):
+                    raise ValueError('Invalid inner regrasp contact')
+            relative = relative_pose(*flange_pose(node, side), *self.fixed_pose)
+            error = residual_deg(relative[1], self.yaw[side])
+            if error > self.max_error:
+                raise ValueError(f'Regrasp orientation error {error:.3f} deg')
+            yaw = math.degrees(math.remainder(-2*math.atan2(relative[1][2], relative[1][3]), math.tau))
+            node.workpiece_attachments[side] = (yaw, relative)
+            node.attached_workpiece = (side, yaw)
+            node.workpiece_relative = relative
+            node.workpiece_grasp_records.setdefault(side, {})['regrasp_flange_to_workpiece'] = relative
+            self.fixed_pose = None
+            node.report('alignment_regrasped', arm=side, yaw_deg=yaw, residual_deg=error,
+                        flange_to_workpiece=relative)
+            return True
+        if state.current_limit_reached:
+            raise ValueError(f'Unexpected current limit at {kind}')
+        return at_target
+
+    def place_orientation(self, node, side, current):
+        relative = node.workpiece_attachments[side][1]
+        if side not in self.ready or relative is None:
+            raise ValueError('Placement requires an aligned workpiece')
+        target = quaternion_multiply(self.installation, inverse(relative[1]))
+        delta = angle_deg(quaternion_multiply(inverse(current), target))
+        node.report('place_orientation_check', arm=side, correction_deg=delta,
+                    target_xyzw=target, installation_xyzw=self.installation)
+        if delta > self.max_error:
+            raise ValueError(f'Placement correction {delta:.3f} deg exceeds {self.max_error} deg')
+        return target

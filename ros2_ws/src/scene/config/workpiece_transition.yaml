@@ -1,0 +1,20 @@
+scene_vision_targets:
+  ros__parameters:
+    left_workpiece_transition: [-0.15, -1.0, 0.0, -1.86, 0.0, -0.00, 0.0]
+    right_workpiece_transition: [0.15, -1.0, 0.0, -1.86, 0.0, -0.00, 0.0]
+    left_pre_workpiece_holder: [1.5364307938231283, -1.3110215209280607, -1.3179853846435179, -1.3917953587103582, 1.398270530235257, 0.10072295113259276, 1.3638875439709688]
+    right_pre_workpiece_holder: [-1.536431, -1.311022, 1.317985, -1.391795, -1.398271, 0.100723, -1.363888]
+    # J1～J7 单位 rad。调角位 J5/J6/J7 均为零，外夹升降沿 body_base Z。
+    workpiece_transition_enabled: true
+    holder_lift_m: 0.05
+    holder_open_m: 0.045
+    # 排除空夹及刚启动即遇阻。需按现场夹持宽度标定。
+    holder_min_contact_m: 0.002
+    regrasp_open_m: 0.027
+    # 工具相对于工件的局部 Z 角，按当前放置过渡点标定。
+    left_place_tool_yaw_deg: 4.0720
+    right_place_tool_yaw_deg: 177.9345
+    transition_j5_limit_deg: 170.0
+    max_place_correction_deg: 10.0
+    # body_base 工件安装姿态 xyzw
+    installation_xyzw: [-0.7131867138480793, 0.7006640873190593, -0.010908242278508595, 0.017763957394702677]
