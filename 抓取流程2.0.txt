@@ -161,7 +161,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
 
 五、放置流程（`/scene/start` 的 `place` 命令）
 1. scene 空闲、有已跟踪工件时开始。坑位从 1 到 8 依次使用；同一 scene 进程内放完一件才推进一号，重启后从 1 号重新开始。优先放正面工件，左右都是正面时先左臂。小车 HTTP 站点同列右臂为 S1～S4，左臂为 S2～S5；5～8 号坑复用下一排的同列停车规则。HTTP 确认到站后躯干到 `body_place_photo`，向 MQTT `waitingforphoto` 发布 `place`，然后等待新到达且非 retained 的 `vs/workpiece/place_pose` MQTT。
-2. 放置 MQTT 与抓取视觉消息使用相同的 `position1` 和 `orientation` 字段，表示 `body_base` 下工件最终位置与 xyzw 姿态。按当前坑位所在行和放置臂选择躯干位姿：1～4 号坑使用 `row1_body_place_left/right`，5～8 号坑使用 `row2_body_place_left/right`；左右后缀由当前放置臂决定，不按 MQTT 的 Y 值分行。选中的单臂到 `workpiece_place_left` 或 `workpiece_place_right` 关节预设。结合工件到法兰的固定变换，将视觉 orientation 换算为完整法兰姿态，通过 target_pose_ptp 调姿，终点保持工件原点位置不变；逆解决定各轴，控制拒绝时停止。
+2. 放置 MQTT 与抓取视觉消息使用相同的 `position1` 和 `orientation` 字段，表示 `body_base` 下工件最终位置与 xyzw 姿态。按当前坑位所在行和放置臂选择躯干位姿：1～4 号坑使用 `row1_body_place_left/right`，5～8 号坑使用 `row2_body_place_left/right`；左右后缀由当前放置臂决定，不按 MQTT 的 Y 值分行。选中的单臂到 `place_left_transition_point` 或 `place_right_transition_point` 关节预设。结合工件到法兰的固定变换，将视觉 orientation 换算为完整法兰姿态，通过 target_pose_ptp 调姿，终点保持工件原点位置不变；逆解决定各轴，控制拒绝时停止。
 3. 放置臂保持最新法兰姿态，经 `/gento_control/{side}/target_pose` 到目标上方 5 cm；等待 `interval`，再直线到最终目标。法兰位置使用本侧完整附着XYZ偏移换算。夹爪闭合到 0 mm并等待反馈，工件状态清空；手臂沿直线回预放置点，再到该臂 `pre`。
 4. 若另一手有正面工件，重新按下一坑位发送停车位并重复 1～3。若只剩背面工件，则躯干先到 `body_home`，按原有左右臂交接几何将背面件交给空手，接收臂工件状态改为正面，双臂同步回 `pre`，然后重复 1～3。无剩余工件时，躯干回 `body_home`，双臂同步回 `home`，`/scene/status.state=place_success`。控制拒绝、反馈缺失、夹爪故障或超时会停止并发布 `failed`；完成状态只表示程序步骤完成，不证明实物放置成功。
 

@@ -1427,12 +1427,11 @@ def test_place_selects_left_front_and_waits_for_one_pose(monkeypatch):
     scene = SimpleNamespace(
         dry_run=False, state='idle', queue=None, preset_name=None, restore_mode=False,
         control_state='completed', last_task_id=None,
+        place_transition_points={'left': (0.42,) * 7, 'right': (-0.42,) * 7},
         place_step=None, place_active=False, place_actions=[], place_slot=1,
         place_target=None, place_payload=None, place_mode=None, place_side=None,
         arm_positions={('body_place_photo', 'body_pose_ptp'): ((0., 0., .7), (0., 0., 0., 1.)),
                        ('body_home', 'body_joints'): (0.,) * 6,
-                       ('workpiece_place_left', 'left'): (1.,) * 7,
-                       ('workpiece_place_right', 'right'): (2.,) * 7,
                        ('row1_body_place_left', 'body_pose_ptp'): ((-.05, -.1, .73), (0., 0., 0., 1.)),
                        ('row1_body_place_right', 'body_pose_ptp'): ((-.05, .1, .73), (0., 0., 0., 1.)),
                        ('row2_body_place_left', 'body_pose_ptp'): ((.1, -.1, .73), (0., 0., 0., 1.)),
@@ -1514,6 +1513,7 @@ def test_place_selects_left_front_and_waits_for_one_pose(monkeypatch):
     scene.place_step = None
     VisionTargets.send_place_next(scene)
     assert sent[-1][0] == 'left_joints'
+    assert list(sent[-1][1].position) == [0.42] * 7
     scene.place_actions = [('approach', 'left'), ('lower', 'left')]
     VisionTargets.send_place_next(scene)
     assert sent[-1][0] == 'left_pose'
@@ -1548,6 +1548,7 @@ def test_place_two_front_workpieces_simulated_to_completion(monkeypatch):
     scene = SimpleNamespace(
         dry_run=False, state='idle', queue=None, queue_lock=threading.Lock(),
         preset_name=None, restore_mode=False, control_state='completed',
+        place_transition_points={'left': (0.42,) * 7, 'right': (-0.42,) * 7},
         place_step=None, place_active=False, place_actions=[], place_slot=1,
         place_target=None, place_payload=None, place_mode=None, place_side=None,
         place_approach_pose=None, interval=0., tool_tip_offset_z_m=.2,
@@ -1610,6 +1611,9 @@ def test_place_two_front_workpieces_simulated_to_completion(monkeypatch):
     else:
         pytest.fail('Simulated place did not finish within 80 transitions')
 
+    for side in ('left', 'right'):
+        first_move = next(msg for topic, msg, *_ in sent if topic == side + '_joints')
+        assert tuple(first_move.position) == scene.place_transition_points[side]
     assert [item[1].data for item in sent if item[0] == 'car'] == [2, 2]
     assert [item[1:3] for item in sent if item[0] == 'mqtt'] == [
         ('waitingforphoto', 'place')] * 2
@@ -1688,8 +1692,6 @@ def test_place_rejects_when_no_workpiece_state(monkeypatch):
         control_state='completed', place_step=None,
         arm_positions={('body_place_photo', 'body_pose_ptp'): None,
                        ('body_home', 'body_joints'): None,
-                       ('workpiece_place_left', 'left'): None,
-                       ('workpiece_place_right', 'right'): None,
                        ('row1_body_place_left', 'body_pose_ptp'): None,
                        ('row1_body_place_right', 'body_pose_ptp'): None,
                        ('row2_body_place_left', 'body_pose_ptp'): None,

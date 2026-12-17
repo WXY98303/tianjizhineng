@@ -306,7 +306,7 @@ flowchart TD
         PLACE_ROW{"当前坑位属于哪一排？"}
         PLACE_ROW1["坑 1～4：躯干 PTP 到<br/>row1_body_place_left 或 right<br/>后缀由放置臂决定，不按目标 Y 分排"]
         PLACE_ROW2["坑 5～8：躯干 PTP 到<br/>row2_body_place_left 或 right<br/>等待躯干任务完成"]
-        PLACE_ARM["持有臂到 workpiece_place_left / right<br/>按关节预设运动，等待完成"]
+        PLACE_ARM["持有臂到 place.yaml 对应侧过渡点<br/>按关节预设运动，等待完成"]
         PLACE_ORIENT["结合工件到法兰的固定变换反算法兰完整姿态<br/>经 target_pose_ptp 对齐视觉 orientation<br/>调姿终点保持当前工件原点位置不变<br/>各关节由逆解决定，等待完成"]
         PLACE_ABOVE["保持法兰姿态，反算目标法兰位置<br/>经 target_pose 直线到工件目标世界 Z 上方 5 cm<br/>保存悬停法兰目标，等待完成"]
         PLACE_INTERVAL["等待 interval，默认 1.0 s"]

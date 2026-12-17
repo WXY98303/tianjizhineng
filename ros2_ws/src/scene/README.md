@@ -211,7 +211,7 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 {"position1":{"x":0.5,"y":0.2,"z":0.6},"orientation":{"x":0,"y":1,"z":0,"w":0}}
 ```
 
-目标是 `body_base` 下工件最终位姿。按当前坑位选躯干行位姿：1～4 号坑用 `row1_body_place_left/right`，5～8 号坑用 `row2_body_place_left/right`；左右后缀由放置臂决定。持有臂到 `workpiece_place_left/right`，结合工件与法兰的固定变换，通过 `/gento_control/{side}/target_pose_ptp` 将工件调到视觉完整姿态，终点保持工件原点位置不变，各轴由逆解决定。再保持法兰姿态到目标上方 5 cm，等待 `interval`，下降、夹爪闭合到 0 mm、直线退回悬停点并到该臂 `pre`。若只剩背面件，躯干回 `body_home`，交接给空手并记为正面，双臂同步回 `pre` 后继续。全部放完，躯干回 `body_home`、双臂回 `home`，`/scene/status.state=place_success`。缺少工件跟踪、控制拒绝或反馈故障时停止；完成状态不证明实物放置成功。
+目标是 `body_base` 下工件最终位姿。按当前坑位选躯干行位姿：1～4 号坑用 `row1_body_place_left/right`，5～8 号坑用 `row2_body_place_left/right`；左右后缀由放置臂决定。持有臂到 `place.yaml` 中的 `place_left_transition_point` 或 `place_right_transition_point`（七轴弧度值，缺少任一侧时拒绝自动放置），结合工件与法兰的固定变换，通过 `/gento_control/{side}/target_pose_ptp` 将工件调到视觉完整姿态，终点保持工件原点位置不变，各轴由逆解决定。再保持法兰姿态到目标上方 5 cm，等待 `interval`，下降、夹爪闭合到 0 mm、直线退回悬停点并到该臂 `pre`。若只剩背面件，躯干回 `body_home`，交接给空手并记为正面，双臂同步回 `pre` 后继续。全部放完，躯干回 `body_home`、双臂回 `home`，`/scene/status.state=place_success`。缺少工件跟踪、控制拒绝或反馈故障时停止；完成状态不证明实物放置成功。
 修改配置后重新启动 scene；也可用 `arm_positions_file:=/绝对路径/arm_positions.json`
 指定另一份文件。通过 `/scene/arm_position`（`std_msgs/msg/Int8`）发送编号；
 双臂关节姿态作为同一个任务发送，左右臂使用同一轨迹时间线；躯干位姿直接发送到

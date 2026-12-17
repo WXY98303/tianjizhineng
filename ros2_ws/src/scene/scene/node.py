@@ -46,6 +46,14 @@ class VisionTargets(Node):
         self.declare_parameter('dry_run', True)
         from .action_parameters import declare_actions
         declare_actions(self)
+        joint_array = rclpy.parameter.Parameter.Type.DOUBLE_ARRAY
+        self.place_transition_points = {
+            'left': self.declare_parameter('place_left_transition_point', joint_array).value,
+            'right': self.declare_parameter('place_right_transition_point', joint_array).value,
+        }
+        for side, joints in self.place_transition_points.items():
+            if joints is not None and (len(joints) != 7 or not all(map(math.isfinite, joints))):
+                raise ValueError(f'place_{side}_transition_point must contain seven finite joint angles')
         self.declare_parameter('interval', 1.0)
         self.declare_parameter('status_publish_rate_hz', 2.0)
         self.declare_parameter('tool_tip_offset_z_m', .20)
@@ -1440,8 +1448,6 @@ class VisionTargets(Node):
             return
         required = (('body_place_photo', 'body_pose_ptp'),
                     ('body_home', 'body_joints'),
-                    ('workpiece_place_left', 'left'),
-                    ('workpiece_place_right', 'right'),
                     ('row1_body_place_left', 'body_pose_ptp'),
                     ('row1_body_place_right', 'body_pose_ptp'),
                     ('row2_body_place_left', 'body_pose_ptp'),
@@ -1458,6 +1464,10 @@ class VisionTargets(Node):
                for side, face in self.workpiece_faces.items()):
             self.report('rejected', reason='Tracked workpiece pose is missing for placement')
             return
+        for side, joints in self.place_transition_points.items():
+            if joints is None:
+                self.report('rejected', reason=f'Missing place_{side}_transition_point in place.yaml')
+                return
         self.place_actions = []
         self.place_target = None
         self.place_payload = None
@@ -1637,7 +1647,7 @@ class VisionTargets(Node):
                                     *self.arm_positions[preset, 'right']]
             elif kind == 'arm_preset':
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
-                command.position = list(self.arm_positions[f'workpiece_place_{detail}', detail])
+                command.position = list(self.place_transition_points[detail])
             elif kind == 'pre':
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
                 command.position = list(self.arm_positions['pre', detail])
