@@ -151,7 +151,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
    原夹爪确认闭合释放后，原臂工件状态清空，接收臂工件记为正面；/scene/status 的 workpieces 同步显示。
    - 第一次左臂抓取：左臂到 left_post_grasp_joints，右臂到 right_handover_joints；右臂沿 body_base +Y 靠近 6.5 cm。右夹爪张开到 27 mm 或满足电流限制保持条件后，左夹爪闭合到 0 mm；右臂退回交接预备关节角。第一件转到右臂。
    - 第一次右臂抓取：右臂到 right_post_grasp_joints，左臂到 left_handover_joints；左臂沿 body_base -Y 靠近 6.3 cm。左夹爪张开到 27 mm 或满足电流限制保持条件后，右夹爪闭合到 0 mm；左臂退回交接预备关节角。第一件转到左臂。
-3. 双臂回 pre，接收臂持件，按下述调姿流程重夹。双臂回 pre、躯干回 body_photo，发送 grasp。第二件由原抓取臂抓取。
+3. 双臂回 pre。原抓取臂外夹固定工件，接收臂松开内撑、旋转 J5 并重夹。双臂回 pre、躯干回 body_photo，发送 grasp。第二件由原抓取臂抓取。
 4. 第二次转腰按第二节，Y 超范围发 no 继续等待。
 5. 按第一节的 X、Z 规则移动腰部，再抓取第二件并退回 position1。等待完成后将躯干 J4 从当前反馈角增加 0.25 rad，再等待完成后双臂同步到 pre；若本次转过 J6、平移过腰部 X 或下降过腰部 Z，再恢复 body_photo。随后躯干六轴回零，双臂同步到 home，夹爪保持当前开度，最后在 /scene/status 发布 state=scrap_success、completed_grasps=2。
 
@@ -167,7 +167,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
 
 原夹爪张开 27 mm 到位或满足电流保持条件后，用实际法兰反馈重建附着关系。辅助臂张开 45 mm，退回上升前的位姿，收回 0 mm，再双臂回 pre。调姿期间不增加抓取或坑位计数。
 3. 放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。
-4. 剩余工件调姿后确认下一站 arrived，再到 body_place_photo 发 place 请求新视觉目标。全部放完回 body_home、双臂 home。
+4. 首件释放并退回 pre 后，第二件为正面时由空出的首件放置臂辅助外夹，第二件持件臂调 J5 并放置。第二件为背面时先交给首件放置臂，由原第二件抓取臂辅助外夹，接收臂调 J5 并放置。调姿后确认下一站 arrived，再到 body_place_photo 发 place 请求新视觉目标。全部放完回 body_home、双臂 home。
 
 背面工件交接时，在计算接收臂法兰到工件的固定变换前，将原持有臂推算的工件姿态绕工件自身局部 X 轴旋转 180°：`q_front = q_back × (1, 0, 0, 0)`（xyzw）。工件原点位置保持不变；这是正面坐标系的姿态修正，不额外发送机械臂翻转动作。接收后按该正面姿态及接收臂反馈持续跟踪，抓取交接与放置交接共用此规则。
 

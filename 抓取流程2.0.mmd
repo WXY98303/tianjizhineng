@@ -63,7 +63,7 @@ flowchart TD
         OCCLUDED_RANGE{"position2.X/Y范围内且目标有效、position2非全零？"}
         OCCLUDED_RANGE -- "越界：发送no并保持等待" --> VISION_WAIT
         OCCLUDED_RANGE -- "有效且范围内" --> OCCLUDED_A1
-        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面合法目标后交接规则<br/>position1→position2→27mm到位或电流保持<br/>直线回退至position1的X/Y、Z+6cm→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
+        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→27mm到位或电流保持<br/>直线回退至position1的X/Y、Z+6cm→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
         OCCLUDED_A1 --> VISION_WAIT
         RANGE_GATE -- "越界" --> OUTSIDE_A2_GATE
         OUTSIDE_A2_GATE{"position2仅Y越界且X范围内<br/>无遮挡正面/背面<br/>α>outside_grasp_tilt_threshold_deg（默认40°）？"}
@@ -256,7 +256,7 @@ flowchart TD
         BACK_PRE["第一件背面：首次抓取臂回 pre"]
         FIRST_PHOTO_BODY["第一件必须直线恢复 body_photo<br/>即使本次未转腰或平移，也等待恢复完成"]
         SECOND_WAIT_STATE["进入 awaiting_second_target<br/>保留第一件工件与附着记录<br/>下一条目标仍先检查标签、范围与 A1/A2"]
-        SECOND_PRE["第二件成功：记录累计 2 件<br/>双臂同步回 pre，等待完成<br/>即使第二条是背面，也不再交接"]
+        SECOND_PRE["第二件成功：记录累计 2 件<br/>双臂同步回 pre，等待完成<br/>首件放完后再处理第二件交接与调姿"]
         SECOND_BODY_GATE{"本次是否转过 J6、平移过 X 或下降过 Z？"}
         SECOND_PHOTO_BODY["经 body/target_pose 直线恢复 body_photo<br/>等待完成；这里不再请求第三张抓取照片"]
         P2_FLOW -- "A1" --> A1_GRIP --> A1_ATTACH --> A1_RETREAT --> A1_J4 --> A1_ORDER
@@ -265,10 +265,13 @@ flowchart TD
         FIRST_FACE -- "无遮挡背面" --> BACK_PRE --> FIRST_PHOTO_BODY
         FIRST_PHOTO_BODY --> ALIGN_GATE{"开启调姿？"}
         ALIGN_GATE -- "否" --> SECOND_WAIT_STATE
-        ALIGN_GATE -- "是" --> ALIGN_BODY["躯干回零，背面先交接并回 pre"]
+        ALIGN_GATE -- "是" --> ALIGN_FACE{"躯干回零后，首件朝向？"}
+        ALIGN_FACE -- "正面" --> ALIGN_FRONT["原抓取臂持件，另一臂辅助"] --> ALIGN_BODY
+        ALIGN_FACE -- "背面" --> ALIGN_BACK["交接并回 pre，接收臂持件，原抓取臂辅助"] --> ALIGN_BODY
+        ALIGN_BODY["确认辅助臂空闲"]
         ALIGN_BODY --> ALIGN_CLAMP["持件臂到调角位，辅助臂到外夹位<br/>张开45mm，上升50mm，闭合至电流保持"]
         ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，仅转J5<br/>内撑27mm，重建附着关系"]
-        ALIGN_ROTATE --> ALIGN_EXIT["辅助臂张开45mm、退回、收至0mm<br/>双臂回pre、躯干回body_photo"]
+        ALIGN_ROTATE --> ALIGN_EXIT["辅助臂张开45mm、退回、收至0mm<br/>双臂回pre、躯干回body_photo<br/>由辅助臂抓第二件"]
         ALIGN_EXIT --> SECOND_WAIT_STATE --> PHOTO_REQUEST
         ALIGN_CLAMP -. "空夹或异常" .-> ERROR
         ALIGN_ROTATE -. "失去保持或超限" .-> ERROR
@@ -315,7 +318,7 @@ flowchart TD
         PLACE_ROW1["坑 1～4：躯干直线到 row1 对应侧"]
         PLACE_ROW2["坑 5～8：躯干直线到 row2 对应侧"]
         PLACE_ARM["持有臂到 place.yaml 对应侧过渡点<br/>按关节预设运动，等待完成"]
-        PLACE_ORIENT["反算安装姿态，检查修正角<br/>关闭调姿时按旧流程原地调姿"]
+        PLACE_ORIENT["由安装姿态反算法兰目标，修正超过10°则停止<br/>关闭调姿时按旧流程原地调姿"]
         PLACE_ABOVE["直线到目标上方5cm，途中修正姿态<br/>保存悬停目标"]
         PLACE_INTERVAL["等待 interval，默认 1.0 s"]
         PLACE_DOWN["保持法兰姿态直线下降到放置目标<br/>使用当前侧附着偏移补偿，等待完成"]
