@@ -11,7 +11,7 @@ flowchart TD
     %% 每段运动必须收到对应 task_id 的 completed，才继续下一步。
     %% 图中“完成”指程序反馈满足条件，不代表实物已可靠夹持或放置。
 
-    subgraph ENTRY["① 进站与手动抓取准备"]
+    subgraph ENTRY["① 自动进站与单独抓取入口"]
         direction TB
         START_CMD(["操作员首次start／放置完成自动start"])
         START_GATE{"scene 空闲且控制未运行？<br/>无排队目标、无附着工件<br/>dry_run=false"}
@@ -344,7 +344,7 @@ flowchart TD
         PLACE_STATION --> PLACE_ORDER
         PLACE_ORDER -- "是" --> PLACE_PARK_FIRST --> PLACE_REQUEST
         PLACE_ORDER -- "关闭调姿且后续正面" --> PLACE_PHOTO_FIRST --> PLACE_REQUEST
-        PLACE_OFFSET["按实际放置臂应用place.yaml中XYZ偏移<br/>body_base：视觉position1 + offset；默认0mm<br/>姿态保持，再反算法兰；悬停/下降/回退共用"]
+        PLACE_OFFSET["按实际放置臂应用place.yaml中XYZ偏移<br/>body_base：视觉position1 + offset；左X为−10mm，其余0<br/>按安装方向和夹持关系反算法兰；悬停/下降/回退共用"]
         PLACE_REQUEST --> PLACE_MQTT --> PLACE_OFFSET --> PLACE_ROW
         PLACE_ROW -- "坑 1～4" --> PLACE_ROW1 --> PLACE_ARM
         PLACE_ROW -- "坑 5～8" --> PLACE_ROW2 --> PLACE_ARM
