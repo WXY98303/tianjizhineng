@@ -951,13 +951,13 @@ def test_arm_position_single_arm_preset_uses_its_own_joint_topic(monkeypatch):
         restore_mode=False, control_state='completed', preset_targets=[], preset_name=None,
         joint_publishers={'left': publisher('left'), 'right': publisher('right')},
         dual_joint_publisher=publisher('both'),
-        arm_positions={4: 'workpiece_place_left',
-                       ('workpiece_place_left', 'left'): (1.,) * 7},
+        arm_positions={42: 'custom_left',
+                       ('custom_left', 'left'): (1.,) * 7},
         get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: None)),
         report=lambda event, **details: None,
         send_preset_next=lambda: VisionTargets.send_preset_next(scene),
     )
-    VisionTargets.on_arm_position(scene, SimpleNamespace(data=4))
+    VisionTargets.on_arm_position(scene, SimpleNamespace(data=42))
     assert len(sent) == 1 and sent[0][0] == 'left'
     assert sent[0][1].position == [1.] * 7
 

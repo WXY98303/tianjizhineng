@@ -52,10 +52,7 @@ def test_body_joint_home_has_six_joints():
 def test_place_positions_are_available_by_topic_number():
     source = Path(__file__).parents[1] / 'config' / 'arm_positions.json'
     positions = load_arm_positions(source)
-    for number, name, side in ((4, 'workpiece_place_left', 'left'),
-                               (5, 'workpiece_place_right', 'right')):
-        assert positions[number] == name
-        assert len(positions[name, side]) == 7
+    assert 4 not in positions and 5 not in positions
     for number, name in ((6, 'row1_body_place_left'),
                          (7, 'row1_body_place_right'),
                          (8, 'row2_body_place_left'),

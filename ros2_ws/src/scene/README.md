@@ -203,7 +203,7 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 该位姿由当前法兰位姿和夹取/交接时记录的完整相对变换推算，不是工件的独立视觉测量；前提是工件夹取后相对夹具不滑动。分别订阅 `/scene/workpiece_pose/left` 与 `/scene/workpiece_pose/right` 可区分两侧工件；原 `/scene/workpiece_pose` 保留最近一次抓取或交接所跟踪的工件位姿。
 附着期间只在第一次抓取完成并进入 `awaiting_second_target` 状态时接收第二条无遮挡正面、无遮挡背面或竖直 MQTT 目标（按 A1/A2 分流）；其他阶段不接收新目标。
 
-左右臂关节预设写在 `config/arm_positions.json`，单位弧度。`left` 或 `right` 单独出现时只控制该臂；两侧都有时同步发送双臂目标。躯干 TCP 位姿使用 `body_pose`（直线）或 `body_pose_ptp`（点到点），躯干关节目标使用 `body_joints`。当前编号：`0=init`、`1=pre`、`2=body_photo`、`3=body_home`、`4=workpiece_place_left`、`5=workpiece_place_right`、`6=row1_body_place_left`、`7=row1_body_place_right`、`8=row2_body_place_left`、`9=row2_body_place_right`、`10=body_place_photo`、`11=home`。
+左右臂关节预设写在 `config/arm_positions.json`，单位弧度。`left` 或 `right` 单独出现时只控制该臂；两侧都有时同步发送双臂目标。躯干 TCP 位姿使用 `body_pose`（直线）或 `body_pose_ptp`（点到点），躯干关节目标使用 `body_joints`。当前编号：`0=init`、`1=pre`、`2=body_photo`、`3=body_home`、`6=row1_body_place_left`、`7=row1_body_place_right`、`8=row2_body_place_left`、`9=row2_body_place_right`、`10=body_place_photo`、`11=home`。
 
 `/scene/start place` 按 `/scene/status.workpieces` 中的正反面状态选件，双侧正面时先左臂，无工件状态时拒绝。坑位按 1～8 顺序使用；同一 scene 进程内继续计数，重启后从 1 开始。首件先通过小车 HTTP 确认到站，然后躯干到 `body_place_photo`，向 MQTT `waitingforphoto` 发布非 retained 文本 `place`，再等待新到达的、非 retained 的 `vs/workpiece/place_pose` MQTT。请求主题可用 `place_photo_request_topic` 参数覆盖：
 

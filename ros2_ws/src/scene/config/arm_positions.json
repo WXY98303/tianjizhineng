@@ -20,14 +20,6 @@
     "name": "body_home",
     "body_joints": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   },
-  "4":{
-    "name": "workpiece_place_left",
-    "left": [1.80, 1.6, -1.57, -2.0, 0.0, -0.0, -0.0]
-  },
-  "5": {
-    "name": "workpiece_place_right",
-    "right": [-1.80, 1.6, 1.57, -2.20, 0.0, -0.0, -0.0]
-  },
   "6":{
     "name":"row1_body_place_left",
     "body_pose_ptp": {
