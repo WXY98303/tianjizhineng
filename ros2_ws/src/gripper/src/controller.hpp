@@ -10,6 +10,7 @@ struct HardwareState {
     bool enabled;
     double motor_position_rad{0};
     double motor_current_a{0};
+    double motor_speed_rad_s{0};
 };
 // All methods called by one serial owner. No ROS or terminal dependencies.
 class Hardware {
@@ -31,7 +32,7 @@ std::unique_ptr<Hardware> make_hardware(const std::string& port, int id, int bau
 
 class Controller {
 public:
-    explicit Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a = 0.5);
+    explicit Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a = 0.5, int motor_id = 0);
     ~Controller();
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
@@ -42,6 +43,9 @@ public:
 private:
     void fail_safe() noexcept;
     std::unique_ptr<Hardware> hardware_;
+    int motor_id_;
+    HardwareState previous_{};
+    bool have_previous_{false};
     bool homed_{false};
     bool target_valid_{false};
     double target_m_{0.0};

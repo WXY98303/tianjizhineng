@@ -1,3 +1,5 @@
+#include "serial_poll.hpp"
+#include <algorithm>
 #include "controller.hpp"
 #include "calibration.hpp"
 #include <vector>
@@ -51,7 +53,10 @@ class GripperNode : public rclcpp::Node {
                     side->name.empty() ? "gripper" : side->name.c_str());
       }
     }
-    timer_ = create_wall_timer(std::chrono::duration<double>(1.0/rate), [this] { for (auto& side : sides_) publish_state(*side); });
+    auto poll = std::make_shared<gripper_demo::SerialPoll>(sides_.size(), rate);
+    timer_ = create_wall_timer(poll->interval(), [this, poll]() {
+      publish_state(*sides_[poll->next()]);
+    });
     RCLCPP_INFO(get_logger(), "Ready on %s with %zu device(s); auto_enable=%s",
                 port.c_str(), sides_.size(), auto_enable ? "true" : "false");
   }
@@ -59,6 +64,10 @@ class GripperNode : public rclcpp::Node {
   struct Side {
     std::string name;
     float speed_mps;
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point last_sample{}, window_start{};
+    unsigned intervals{0}, invalid{0};
+    double max_sample_ms{0}, max_gap_ms{0};
     std::uint64_t next_command_id{1};
     std::unique_ptr<gripper_demo::Controller> controller;
     rclcpp::Publisher<gripper::msg::GripperState>::SharedPtr state;
@@ -86,7 +95,7 @@ class GripperNode : public rclcpp::Node {
     side->name = name;
     side->speed_mps = speed;
     side->controller = std::make_unique<gripper_demo::Controller>(
-        gripper_demo::make_hardware(port, id, baud, calibration), threshold);
+        gripper_demo::make_hardware(port, id, baud, calibration), threshold, id);
     side->controller->init(zero);
     if (auto_home) {
       RCLCPP_WARN(get_logger(), "%s automatic opening homing started; keep the gripper clear",
@@ -120,7 +129,9 @@ class GripperNode : public rclcpp::Node {
     sides_.push_back(std::move(side));
   }
   void publish_state(Side& side) {
+    const auto start = Side::Clock::now();
     const auto f = side.controller->sample();
+    const auto end = Side::Clock::now();
     gripper::msg::GripperState out;
     out.stamp = now();
     out.command_id = f.command_id;
@@ -141,6 +152,26 @@ class GripperNode : public rclcpp::Node {
     out.target_active = f.target_active;
     out.target_position_m = f.target_active ? f.target_position_m : invalid;
     side.state->publish(out);
+    using Millis = std::chrono::duration<double, std::milli>;
+    if (side.last_sample == Side::Clock::time_point{}) {
+      side.window_start = end;
+    } else {
+      ++side.intervals;
+      side.max_gap_ms = std::max(side.max_gap_ms, Millis(end - side.last_sample).count());
+    }
+    side.last_sample = end;
+    side.max_sample_ms = std::max(side.max_sample_ms, Millis(end - start).count());
+    if (!f.valid) ++side.invalid;
+    const double seconds = std::chrono::duration<double>(end - side.window_start).count();
+    if (seconds >= 10.) {
+      RCLCPP_INFO(get_logger(),
+          "RS485 %s feedback_hz=%.2f max_gap_ms=%.1f max_sample_ms=%.1f invalid=%u",
+          side.name.empty() ? "single" : side.name.c_str(), side.intervals / seconds,
+          side.max_gap_ms, side.max_sample_ms, side.invalid);
+      side.window_start = end;
+      side.intervals = side.invalid = 0;
+      side.max_gap_ms = side.max_sample_ms = 0.;
+    }
   }
   std::vector<std::unique_ptr<Side>> sides_;
   rclcpp::TimerBase::SharedPtr timer_;

@@ -6,8 +6,8 @@
 #include <iostream>
 
 namespace gripper_demo {
-Controller::Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a)
-    : hardware_(std::move(hardware)), current_threshold_a_(current_threshold_a) {
+Controller::Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a, int motor_id)
+    : hardware_(std::move(hardware)), motor_id_(motor_id), current_threshold_a_(current_threshold_a) {
     if (!hardware_) throw std::invalid_argument("hardware is null");
     if (!std::isfinite(current_threshold_a_) || current_threshold_a_ <= 0)
         throw std::invalid_argument("current threshold must be finite and positive");
@@ -45,23 +45,46 @@ Feedback Controller::sample() {
         f.error_code = state.error_code;
         f.enabled = state.enabled;
         if (state.error_code != 0) {
-            fail_safe();
-            // Re-read to avoid publishing the pre-disable enabled flag.
-            HardwareState stopped{};
-            if (hardware_->read(stopped)) f.enabled = stopped.enabled;
-            else f.valid = false;
+            // Never suppress a disable on a new fault, uncertain read or re-enable.
+            const bool already_disabled = have_previous_ && previous_.error_code == state.error_code
+                && !previous_.enabled && !state.enabled && !homed_ && !target_valid_;
+            if (!already_disabled) {
+                const bool active = target_valid_;
+                const bool holding = current_limit_reached_;
+                fail_safe();
+                std::cerr << "[GRIPPER FAULT] motor_id=" << motor_id_
+                          << " command_id=" << last_command_id_ << " error_code=" << state.error_code
+                          << " enabled_before_disable=" << state.enabled << " target_active=" << active
+                          << " target_m=" << target_m_ << " holding=" << holding
+                          << " position_m=" << state.position_m << " current_a=" << state.motor_current_a
+                          << " speed_rad_s=" << state.motor_speed_rad_s;
+                if (have_previous_)
+                    std::cerr << " previous_position_m=" << previous_.position_m
+                              << " previous_current_a=" << previous_.motor_current_a
+                              << " previous_speed_rad_s=" << previous_.motor_speed_rad_s;
+                std::cerr << '\n';
+                HardwareState stopped{};
+                if (hardware_->read(stopped)) f.enabled = stopped.enabled;
+                else f.valid = false;
+            }
         } else if (state.enabled && target_valid_ && !current_limit_reached_ &&
                    std::abs(state.motor_current_a) >= current_threshold_a_) {
             hardware_->hold_position(state.motor_position_rad, target_speed_mps_);
             target_m_ = state.position_m;
             current_limit_reached_ = true;
             std::cerr << "[CURRENT HOLD] current_a=" << state.motor_current_a
+                      << " motor_id=" << motor_id_ << " command_id=" << last_command_id_
                       << " captured_position_m=" << target_m_ << '\n';
         }
     } catch (const std::exception& e) {
-        std::cerr << "[FEEDBACK ERROR] " << e.what() << " raw_motor_rad=" << state.motor_position_rad << '\n';
+        std::cerr << "[FEEDBACK ERROR] motor_id=" << motor_id_ << " " << e.what() << " raw_motor_rad=" << state.motor_position_rad << '\n';
         fail_safe(); f.valid = false;
     } catch (...) { fail_safe(); f.valid = false; }
+    have_previous_ = f.valid;
+    if (f.valid) {
+        previous_ = state;
+        previous_.enabled = f.enabled;
+    }
     f.homed = homed_;
     f.current_threshold_a = current_threshold_a_;
     f.current_limit_reached = current_limit_reached_;

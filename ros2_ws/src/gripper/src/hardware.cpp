@@ -63,6 +63,7 @@ public:
         state.position_m = calibration_.width(angle);
         state.motor_torque_percent = motor_->get_motor_torque();
         state.motor_current_a = motor_->get_motor_current();
+        state.motor_speed_rad_s = motor_->get_motor_spd();
         state.force_n = calibration_.estimated_force(angle, state.motor_torque_percent);
         state.error_code = motor_->get_error_id();
         state.enabled = motor_->enabled();

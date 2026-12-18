@@ -1,3 +1,4 @@
+#include "serial_poll.hpp"
 #include "../src/controller.hpp"
 #include <cmath>
 #include <iostream>
@@ -11,17 +12,18 @@ public:
     bool connected{true}, zero_ok{true}, throw_move{false}, throw_hold{false}, follow_moves{true};
     bool invalid_until_zero{false};
     int holds{0}; double held_angle{0};
-    int moves{0}, shutdowns{0};
+    int moves{0}, shutdowns{0}, reads{0}, disables{0};
     double minimum_position_m{0};
     double min_position_m() const override { return minimum_position_m; }
     void init() override {}
     bool read(HardwareState& out) override {
+        ++reads;
         if (invalid_until_zero) throw std::runtime_error("feedback outside calibrated stroke");
         out = state; return connected;
     }
     bool zero() override { if (zero_ok) invalid_until_zero = false; return zero_ok; }
     void enable_position() override { state.enabled = true; }
-    void disable() override { state.enabled = false; }
+    void disable() override { ++disables; state.enabled = false; }
     void clear() override { state.error_code = 0; }
     void move(double p, float) override {
         if (throw_move) throw std::runtime_error("transport failure");
@@ -36,6 +38,46 @@ public:
 void check(bool passed, const char* what) { if (!passed) throw std::runtime_error(what); }
 int main() {
     try {
+        {
+            SerialPoll single(1, 10.), dual(2, 10.);
+            check(single.interval() == std::chrono::milliseconds(100), "single poll period");
+            check(dual.interval() == std::chrono::milliseconds(50), "dual poll period");
+            for (unsigned i = 0; i < 200; ++i) {
+                check(single.next() == 0 && dual.next() == i % 2, "poll fairness");
+            }
+        }
+        {
+            auto hardware = std::make_unique<Fake>();
+            auto* h = hardware.get();
+            Controller c(std::move(hardware), 1.5, 2);
+            c.init(true);
+            check(c.command({Action::Enable}).accepted, "test enable");
+            check(c.command({Action::Move, .02, .01f, 12}).accepted, "test move");
+            h->state.motor_current_a = -5.68;
+            check(c.sample().holding_position, "initial hold");
+            h->state.error_code = 128;
+            h->reads = 0;
+            const auto fault = c.sample();
+            check(fault.valid && fault.error_code == 128 && !fault.enabled && !fault.homed &&
+                  !fault.target_active && !fault.holding_position && fault.command_id == 12 &&
+                  h->reads == 2 && h->disables == 1, "first fault requires disable and verification");
+            for (int i = 0; i < 10; ++i) {
+                const auto repeated = c.sample();
+                check(repeated.valid && !repeated.enabled && repeated.error_code == 128,
+                      "persistent fault must still be reported");
+            }
+            check(h->reads == 12 && h->disables == 1, "duplicate fault transactions");
+            h->state.enabled = true;
+            check(!c.sample().enabled && h->disables == 2, "re-enable during fault");
+            h->state.error_code = 4;
+            check(c.sample().error_code == 4 && h->disables == 3, "fault code changed");
+            h->connected = false;
+            check(!c.sample().valid && h->disables == 4, "lost connection during fault");
+            h->connected = true;
+            check(c.sample().valid && h->disables == 5, "reconfirm after invalid read");
+            check(c.command({Action::Clear}).accepted && !c.sample().homed, "no automatic zero");
+            check(!c.command({Action::Enable}).accepted, "no enable after lost zero");
+        }
         for (double threshold : {0.0, -0.1, std::numeric_limits<double>::infinity(),
                                  std::numeric_limits<double>::quiet_NaN()}) {
             bool rejected = false;
