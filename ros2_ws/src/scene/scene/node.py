@@ -1678,7 +1678,7 @@ class VisionTargets(Node):
             self.alignment.send_grip(self, kind, detail)
             return
         if kind in ('release', 'handover_release', 'handover_grasp'):
-            target = getattr(self, 'a1_grasp_opening_m', .027) if kind == 'handover_grasp' else 0.
+            target = getattr(self, 'a1_grasp_opening_m', .020) if kind == 'handover_grasp' else 0.
             if self.gripper_publishers[detail].get_subscription_count() == 0:
                 raise ValueError(f'No {detail} gripper subscriber for {kind}')
             if self.send_gripper(detail, target, f'place_{kind}_{detail}') is False:
@@ -2311,10 +2311,10 @@ class VisionTargets(Node):
                 self.report('post_grasp_step_completed', step=step)
                 if step == 'right_pre':
                     self.post_grasp_targets = [('right_approach', 'cartesian', None, None),
-                                               ('right_grasp', 'gripper', getattr(self, 'a1_grasp_opening_m', .027), None)]
+                                               ('right_grasp', 'gripper', getattr(self, 'a1_grasp_opening_m', .020), None)]
                 elif step == 'left_pre':
                     self.post_grasp_targets = [('left_approach', 'cartesian', None, None),
-                                               ('left_handover_grasp', 'gripper', getattr(self, 'a1_grasp_opening_m', .027), None)]
+                                               ('left_handover_grasp', 'gripper', getattr(self, 'a1_grasp_opening_m', .020), None)]
                 if getattr(self, 'post_grasp_targets', None):
                     self.state = 'next'
                     self.next_at = time.monotonic() + (
@@ -2505,11 +2505,11 @@ class VisionTargets(Node):
                 if getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3'):
                     VisionTargets.finish_a2_push(self, side, position, orientation)
                 elif getattr(self, 'occluded_grasp', False):
-                    self.send_gripper(side, getattr(self, 'a1_grasp_opening_m', .027), f'{side}_occluded_grasp')
+                    self.send_gripper(side, getattr(self, 'a1_grasp_opening_m', .020), f'{side}_occluded_grasp')
                 elif side == 'left':
-                    self.send_gripper('left', getattr(self, 'a1_grasp_opening_m', .027), 'left_grasp')
+                    self.send_gripper('left', getattr(self, 'a1_grasp_opening_m', .020), 'left_grasp')
                 elif getattr(self, 'vision_label', None) in ('无遮挡正面', '无遮挡背面'):
-                    self.send_gripper('right', getattr(self, 'a1_grasp_opening_m', .027), 'right_direct_grasp')
+                    self.send_gripper('right', getattr(self, 'a1_grasp_opening_m', .020), 'right_direct_grasp')
         elif (state == 'rejected' and not self.saw_motion and not self.restore_mode
               and getattr(self, 'grasp_flow', 'A1') not in ('A2', 'A3')
               and getattr(self, 'target_index', None) == 1
@@ -3101,7 +3101,7 @@ class VisionTargets(Node):
                         self.report('previewed', flange_position=position,
                                     flange_orientation=orientation, flow=flow, tilt_deg=tilt_deg)
                 if occluded:
-                    self.report('occluded_previewed', gripper_positions_m=[getattr(self, 'a1_grasp_opening_m', .027), 0.],
+                    self.report('occluded_previewed', gripper_positions_m=[getattr(self, 'a1_grasp_opening_m', .020), 0.],
                                 attach=False, count=False, rephoto=True)
                 if flow in ('A2', 'A3'):
                     self.report('a3_previewed' if flow == 'A3' else 'a2_previewed', gripper_positions_m=[

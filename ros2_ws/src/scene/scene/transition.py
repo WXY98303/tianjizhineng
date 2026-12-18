@@ -89,9 +89,10 @@ class Alignment:
         if abs(math.hypot(*self.installation) - 1.) > 1e-5:
             raise ValueError('installation_xyzw must be a unit quaternion')
         self.lift = number('holder_lift_m', .05, .001, .15)
-        self.opening = number('holder_open_m', .045, .005, .098)
+        self.opening = number('holder_open_m', .040, .005, .098)
+        self.clamp = number('holder_clamp_m', .020, 0., self.opening - .003)
         self.min_contact = number('holder_min_contact_m', .002, .001, self.opening - .003)
-        self.regrasp = number('regrasp_open_m', .027, .005, .098)
+        self.regrasp = number('regrasp_open_m', .020, .005, .098)
         self.limit = number('transition_j5_limit_deg', 170., 1., 170.)
         self.max_error = number('max_place_correction_deg', 10., .01, 30.)
         self.ready = set()
@@ -299,7 +300,7 @@ class Alignment:
             joints = node.current_arm_joints(side)
             if joints is None or abs(joints[4] - self.goal) > .005:
                 raise ValueError('J5 did not reach alignment target')
-        target = {'holder_open': self.opening, 'holder_clamp': 0., 'owner_release': 0.,
+        target = {'holder_open': self.opening, 'holder_clamp': self.clamp, 'owner_release': 0.,
                   'owner_regrasp': self.regrasp, 'holder_release': self.opening,
                   'holder_reset': 0.}[kind]
         if not node.send_gripper(side, target, kind):

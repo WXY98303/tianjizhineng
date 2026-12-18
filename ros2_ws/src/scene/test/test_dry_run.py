@@ -1318,7 +1318,7 @@ def test_front_right_position2_commands_right_gripper(monkeypatch, tmp_path):
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'second'})))
     assert scene.grasp_target == ('right', 15.)
-    assert sent == [('right', .027, 'right_direct_grasp')]
+    assert sent == [('right', .020, 'right_direct_grasp')]
 
 
 def test_grasp_moves_only_selected_gripper_without_enable(monkeypatch):
@@ -1332,16 +1332,16 @@ def test_grasp_moves_only_selected_gripper_without_enable(monkeypatch):
         gripper_pending=None, state='idle',
         report=lambda *args, **kwargs: None,
     )
-    assert VisionTargets.send_gripper(scene, 'right', .027, 'right_direct_grasp')
-    assert sent == [('right', 0, .027)]
-    assert scene.gripper_pending[:3] == ('right', .027, 'right_direct_grasp')
+    assert VisionTargets.send_gripper(scene, 'right', .020, 'right_direct_grasp')
+    assert sent == [('right', 0, .020)]
+    assert scene.gripper_pending[:3] == ('right', .020, 'right_direct_grasp')
 
 
 def test_disabled_gripper_feedback_still_stops_grasp(monkeypatch):
     VisionTargets = import_scene_node(monkeypatch)
     reports = []
     scene = SimpleNamespace(
-        gripper_pending=('left', .027, 'left_grasp', 0.), state='gripper_waiting',
+        gripper_pending=('left', .020, 'left_grasp', 0.), state='gripper_waiting',
         start_sequence_stage=None,
         report=lambda state, **details: reports.append((state, details)),
     )
@@ -1711,7 +1711,7 @@ def test_place_handover_marks_receiving_arm_front_after_release(monkeypatch):
     VisionTargets = import_scene_node(monkeypatch)
     reports = []
     scene = SimpleNamespace(
-        gripper_pending=('left', .027, 'place_handover_grasp_left', -100.),
+        gripper_pending=('left', .020, 'place_handover_grasp_left', -100.),
         place_step=('handover_grasp', 'left'),
         place_actions=[('handover_grasp', 'left'), ('handover_release', 'right')],
         place_active=True, workpiece_faces={'left': None, 'right': 'back'},
@@ -1723,7 +1723,7 @@ def test_place_handover_marks_receiving_arm_front_after_release(monkeypatch):
         scene.workpiece_attachments[receiver] = (0., None)
     monkeypatch.setattr(VisionTargets, 'capture_attachment', lambda self, arm: capture(arm))
     grasp = SimpleNamespace(valid=True, error_code=0, enabled=True, at_target=True,
-                            position_m=.027, target_position_m=.027, target_active=False,
+                            position_m=.020, target_position_m=.020, target_active=False,
                             current_limit_reached=False, holding_position=False)
     VisionTargets.on_gripper_state(scene, 'left', grasp)
     assert scene.workpiece_faces == {'left': None, 'right': 'back'}
@@ -1888,7 +1888,7 @@ def test_right_retreat_then_both_arms_return_pre_and_home(monkeypatch):
     reports = []
     right_pre = (.25, -.45, .3, -1., 0., 0., 0.)
     scene = SimpleNamespace(
-        gripper_pending=('right', .027, 'right_grasp', 90.), state='gripper_waiting',
+        gripper_pending=('right', .020, 'right_grasp', 90.), state='gripper_waiting',
         post_grasp_targets=[], right_handover_joints=(.1,) * 7,
         arm_positions={('pre', 'right'): right_pre, ('pre', 'left'): (1.,) * 7,
                        ('home', 'left'): (2.,) * 7, ('home', 'right'): (3.,) * 7},
@@ -1898,7 +1898,7 @@ def test_right_retreat_then_both_arms_return_pre_and_home(monkeypatch):
     )
     feedback = SimpleNamespace(
         valid=True, error_code=0, enabled=True, at_target=True,
-        position_m=.027, target_position_m=.027, target_active=True,
+        position_m=.020, target_position_m=.020, target_active=True,
         current_limit_reached=False, holding_position=False,
     )
     VisionTargets.on_gripper_state(scene, 'right', feedback)
@@ -1928,7 +1928,7 @@ def test_front_right_grasp_returns_both_arms_pre_then_body_and_home(monkeypatch,
     photo_requests = Mock()
     photo_requests.publish.return_value.rc = 0
     scene = SimpleNamespace(
-        gripper_pending=('right', .027, 'right_direct_grasp', 90.),
+        gripper_pending=('right', .020, 'right_direct_grasp', 90.),
         state='gripper_waiting', attached_workpiece=None, front_grasp_arms=[],
         report=lambda state, **details: reports.append((state, details)),
         mqtt=photo_requests, place_photo_request_topic='waitingforphoto',
@@ -2595,7 +2595,7 @@ def test_grasp_current_limit_hold_attaches_automatically(monkeypatch):
     monkeypatch.setattr(scene_module.time, 'monotonic', lambda: 10.)
     reports = []
     scene = SimpleNamespace(
-        gripper_pending=('left', .027, 'left_grasp', 9.), state='gripper_waiting',
+        gripper_pending=('left', .020, 'left_grasp', 9.), state='gripper_waiting',
         report=lambda state, **details: reports.append((state, details)),
         attach_workpiece=lambda request, response: (
             setattr(response, 'success', True) or setattr(scene, 'attached_workpiece', ('left', 0.)) or response),

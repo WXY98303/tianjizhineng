@@ -24,7 +24,7 @@
 - `run_all_*` 与单独 `scripts/run_scene.sh` 启动时，scene 默认均订阅 MQTT `vs/workpiece/6d_pose`。处理非 retained 的 `无遮挡正面`、`无遮挡背面`，以及范围内的 `有遮挡正面`、`有遮挡背面`；忽略 `竖直`；`position2.X/Y` 按 `config/workpieceRange.yaml`（含边界）分流：越界先判断仅Y越界A1/A2例外，其余四类标签任意有效倾角均忽略并向waitingforphoto发送非retained纯文本no，不运动、不发送grasp，保持等待与持件计数；第一条、第二条及 A2 复拍均检查。自动抓取须有有效 `position1`、`position2`。
 - 目标范围检查后，以 MQTT 工件局部 Z 在 `body_base` 中与世界 Z 的较小夹角 α（0°～90°，朝上/下均视为平放）分流；`grasp_tilt_threshold_deg` 在 scene launch 默认 20.0°。正常标签范围内且 α<阈值为 A1，范围内 α≥阈值为普通 A2，越界保留仅Y越界A1/A2例外，其余忽略并发送no，日志记录 flow 和 tilt_deg。A2 沿用本轮选臂、第二件跳过与背面首件先交接规则，要求有效 position2；普通A2保留J6左−0.5/右+0.5及其他五轴保持的准备和position2.X前移规则；改0mm闭合，从162mm圆形工件高侧边沿外20mm、圆心上方40mm高度水平向低侧拨动150mm，完成后直接J4+0.25/pre/夹爪0/body_photo复拍。A2 不附着、不计数；保留已有工件及第一/第二件等待阶段，可连续 A2，直至新目标走 A1。
 - 第一次按 `position1.Y≥0` 选左臂，否则选右臂。`pre` 由 `arm_positions_1216.json` 配置；转躯干 J6 前不再额外发送双臂 J1 目标，第二次需要大角度转腰的目标发no并继续等待合法MQTT。`-0.10≤Y≤0.10 m` 首次抓取只将躯干 J6 送到左 `-0.5`／右 `+0.5 rad` 绝对目标；小角度幅值由 `scene.launch.py` 的 `body_j6_small_turn_rad` 配置，第二次右臂抓取 Y≥0.05 m 或左臂抓取 Y<-0.05 m 时发no继续等待，不进入抓取；背面首件在交接前过滤，合法目标才交接。Y 外边界由 `body_j6_y_min_m`／`body_j6_y_max_m` 配置。A1按原始 `position1.X`，A2按原始 `position2.X`，共用body_x_*参数：`X≤0.53 m` 躯干沿 body_base X 后移 `0.20 m`；`X≥body_x_forward_threshold_m`（当前 scene launch 为 0.82 m）前移 `0.25 m`；`0.70 m≤X<body_x_forward_threshold_m` 时不论 Y 均前移 `0.10 m`，中间区间阈值与距离由 `body_x_mid_*` 参数配置；X 分界分别由 `body_x_backward_threshold_m`／`body_x_forward_threshold_m` 配置，实际值以 `scene.launch.py` 为准。
-- A1 中 `position1` 到 `position2` 后直接张开已使能的抓取侧夹爪到 27 mm 或满足电流保持条件、自动附着并回退。回退到 `position1` 后不额外发送抓取臂 J1 目标，直接按最新反馈将躯干 J4 增加 `0.25 rad`，再到 `pre`；第一次必须回 `body_photo`（恢复 `body_photo` 走 `/gento_control/body/target_pose` 直线轨迹）。
+- A1 中 `position1` 到 `position2` 后直接张开已使能的抓取侧夹爪到 20 mm 或满足电流保持条件、自动附着并回退。回退到 `position1` 后不额外发送抓取臂 J1 目标，直接按最新反馈将躯干 J4 增加 `0.25 rad`，再到 `pre`；第一次必须回 `body_photo`（恢复 `body_photo` 走 `/gento_control/body/target_pose` 直线轨迹）。
 - 默认开启调姿时首件背面先交接，正面直接调姿，完成后回 body_photo 请求第二件。首件先放，腾出另一臂再处理第二件。关闭调姿时沿用原流程。
 - 自动抓取最终收尾时躯干六轴回零、双臂到 `home`，夹爪保持当前开度。`/scene/status` 为 `std_msgs/msg/String`，其 `data` 是 JSON，默认以 2 Hz（`status_publish_rate_hz:=2.0`）持续发布，状态变化时也会立即发布：`state` 为 `running`／`scrap_success`／`failed`，附带 `workpieces: {left, right}`（值为 `front`/`back`/`null`）；双臂到 `home` 后，两件均抓取发 `scrap_success`、`completed_grasps=2`，第二件跳过发 `scrap_success`、`completed_grasps=1`，错误用 `failed` 和 `reason`；`event` 不再发布，具体步骤见 scene 节点日志。状态表示程序流程，不证明实物抓牢。
 
@@ -47,6 +47,11 @@
 - 用户通常用中文交流。变更后说明改了什么、怎样验证、是否部署；没有实测就明确写未实测。
 
 ## 最近交接记录
+
+### 2026-12-18：内撑和辅助外夹开度
+
+- 按用户要求 A1、交接及重新内撑 20 mm，辅助外夹 40→20 mm，仍要求电流保持，辅助释放 40 mm、退回后复位 0 mm。同步配置、测试和流程说明。手册未列出错误位 128 含义。
+- scene 本地构建与安装配置比对通过，调姿和 A2 测试 228 项通过。全套 1058 通过，编号16角度与测试预期不符8项、躯干阈值不符1项。未部署、未验证实物接触。
 
 ### 2026-12-18：跳过第二件统一行车位
 
@@ -141,12 +146,6 @@
 
 - 用户要求place.yaml分别配置左右臂XYZ偏移，默认0mm。新增六项place_{left,right}_offset_{x,y,z}_m，单位米、有限且[-1,1]；按实际放置臂在body_base对视觉position1加偏移后反算法兰，姿态与5cm悬停差保持，重复收件不累加。launch新增place_config_file并默认加载/校验，setup安装；日志区分原始/偏移/补偿目标，流程图文同步。
 - 966项scene测试通过，原有0.86/0.82预期不一致1项失败保留；scene构建、ROS六项double零值/安装一致核对、launch参数、语法及diff检查通过。未部署、未实机验证。
-
-
-### 2026-12-11：到站自动抓放循环
-
-- 用户要求start后S6自动grasp，放置站自动place，全部放完回位后自动start，直到空手时抓取MQTT四字段全no。新增auto_cycle_active：start启用，空手合法全no/end关闭；全no仍持件先放完再返回S6拍照确认。沿用入口检查、可配置ready检查、导航失败/重试与8坑容量限制，满位不重置坑位并停止循环；单独grasp/place不启用循环。同步总览/话题/流程及图；归档最旧详细记录至AGENTS_HISTORY.md以控制体积。
-- 930项scene测试通过，1项原有配置0.86/测试预期0.82不一致仍失败；新增自动到站、回程、全no持件/空手、满位及ready门控验证。scene本地构建、Python编译和diff检查通过。未部署、未发送实机命令、未实机验证。
 
 
 ### 2026-11-24～25：历史记录归档

@@ -96,7 +96,7 @@ def step(cls, n, sent, task, miss=False):
             if kind == 'align_owner':
                 n.joints[arm] = n.alignment.transition[arm]
                 n.rotations[arm] = LEFT_ZERO if arm == 'left' else yaw(0.)
-                cls.on_gripper_state(n, arm, grip(5, .027))
+                cls.on_gripper_state(n, arm, grip(5, .020))
             if kind in ('align_j5', 'turn_left_j5'):
                 goal = sent[-1][1].position
                 assert goal[:4] == list(n.joints[arm][:4])
@@ -418,3 +418,27 @@ def test_first_trip_after_extra_alignment_requires_carry(monkeypatch, terminal):
         n.car_navigation.on_start.assert_called_once()
     else:
         assert n.state == 'fault'
+
+
+@pytest.mark.parametrize('owner', ['left', 'right'])
+def test_alignment_gripper_widths(monkeypatch, owner):
+    cls, n, sent, reports = mock_scene(monkeypatch, owner, 'front')
+    commands = []
+    for task in range(45):
+        step(cls, n, sent, task)
+        if n.state == 'gripper_waiting':
+            commands.append(n.gripper_pending[:3])
+        if n.state == 'awaiting_second_target':
+            break
+    helper = other(owner)
+    assert commands == [
+        (helper, .040, 'holder_open'), (helper, .020, 'holder_clamp'),
+        (owner, 0., 'owner_release'), (owner, .020, 'owner_regrasp'),
+        (helper, .040, 'holder_release'), (helper, 0., 'holder_reset')]
+
+
+def test_clamp_target_must_be_below_opening():
+    values = params('workpiece_transition.yaml')
+    values['holder_clamp_m'] = values['holder_open_m']
+    with pytest.raises(ValueError, match='holder_clamp_m'):
+        Alignment(NS(declare_parameter=lambda key, default: NS(value=values[key])), list)

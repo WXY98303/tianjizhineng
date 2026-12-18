@@ -45,7 +45,7 @@ scene_vision_targets:
     # A1接近段选优开关（还需allow_tool_z_rotation=true）。
     a1_rank_candidates: true
     # A1夹取及交接接收侧夹爪目标开度；遮挡A1同用，m。
-    a1_grasp_opening_m: 0.027
+    a1_grasp_opening_m: 0.020
     # A1回退后躯干J4增加量（相对当前反馈），rad。
     a1_body_j4_clearance_rad: 0.25
     # 有遮挡A1抓取后退回position1时额外抬高量，m。

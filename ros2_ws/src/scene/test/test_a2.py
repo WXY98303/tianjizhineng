@@ -181,7 +181,7 @@ def test_repeat_a2_then_a1_preserves_count_and_held_workpiece(monkeypatch, side,
                    for event, _ in reports)
     assert sum(event == 'a2_completed' for event, _ in reports) == 2
 
-    # A fresh flat target follows A1, closes at its normal 27 mm, and counts once.
+    # A fresh flat target follows A1, closes at its normal 20 mm, and counts once.
     VisionTargets.on_message(scene, None, None,
                              SimpleNamespace(retain=False, payload=payload(side, '无遮挡正面', 0.)))
     VisionTargets.tick(scene)
@@ -434,7 +434,7 @@ def test_occluded_a1_drops_and_rephotos_without_attachment(monkeypatch, label, s
     assert scene.state == ('awaiting_second_target' if second else 'idle')
     assert scene.front_grasp_arms == counts and scene.workpiece_faces == faces
     assert scene.workpiece_attachments == attachments
-    assert [msg.position_m for name, msg, *rest in sent if name == side + '_gripper'] == [.027, 0.]
+    assert [msg.position_m for name, msg, *rest in sent if name == side + '_gripper'] == [.020, 0.]
     assert [name for name, *_ in sent] == [side+'_ptp', side+'_pose', side+'_gripper',
         side+'_pose', side+'_gripper', side+'_joints', 'body_pose', 'mqtt']
     motions = [msg for name, msg, *rest in sent if name in (side+'_ptp', side+'_pose')]
