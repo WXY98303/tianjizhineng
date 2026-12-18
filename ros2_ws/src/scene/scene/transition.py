@@ -79,6 +79,12 @@ class Alignment:
             self.transition[side] = joints
             self.holder[side] = array(f'{side}_pre_workpiece_holder', 7)
             self.yaw[side] = number(f'{side}_place_tool_yaw_deg', 0., -180., 180.)
+        target = array('left_alignment_xyzw', 4)
+        norm = math.hypot(*target)
+        if abs(norm - 1.) > 1e-5:
+            raise ValueError('left_alignment_xyzw must be a unit quaternion')
+        self.left_target = tuple(v / norm for v in target)
+        self.left_tolerance = number('left_alignment_tolerance_deg', 10., .01, 10.)
         self.installation = array('installation_xyzw', 4)
         if abs(math.hypot(*self.installation) - 1.) > 1e-5:
             raise ValueError('installation_xyzw must be a unit quaternion')
@@ -109,8 +115,13 @@ class Alignment:
         node.place_mode = 'align_first' if first else 'align_remaining'
         node.place_active = True
         node.place_actions = handover_steps(source) if back else [('body_joints', 'body_home')]
+        node.place_actions.append(('align_owner', self.owner))
+        self.owner_j5 = 0.
+        self.turn_grip_id = None
+        if self.owner == 'left':
+            node.place_actions.append(('plan_left_turn', self.owner))
         node.place_actions.extend([
-            ('align_owner', self.owner), ('align_helper', helper),
+            ('align_helper', helper),
             ('holder_open', helper), ('holder_up', helper), ('holder_clamp', helper),
             ('owner_release', self.owner), ('align_j5', self.owner),
             ('owner_regrasp', self.owner), ('holder_release', helper),
@@ -165,11 +176,64 @@ class Alignment:
             self.waiting_for_support = False
         return True
 
+    def owner_joints(self, node):
+        joints = node.current_arm_joints(self.owner)
+        expected = list(self.transition[self.owner])
+        expected[4] = self.owner_j5
+        if joints is None or max(abs(a-b) for a, b in zip(joints, expected)) > .005:
+            raise ValueError('Owner is not at calibrated coaxial regrasp position')
+        return joints
+
+    def check_left_grip(self):
+        state = self.feedback('left')
+        if self.turn_grip_id is not None and state.command_id != self.turn_grip_id:
+            raise ValueError('Left gripper command changed during workpiece turn')
+        if not (state.target_active and self.min_contact < state.position_m <= self.regrasp + .002 and
+                (self.supporting(state) or (state.at_target and
+                 abs(state.position_m - state.target_position_m) <= .002))):
+            raise ValueError('Left inner grip lost during workpiece turn')
+
+    def check_left_orientation(self, node, orientation):
+        error = angle_deg(quaternion_multiply(inverse(self.left_target), orientation))
+        node.report('left_alignment_check', frame_id='body_base', workpiece_xyzw=orientation,
+                    target_xyzw=self.left_target, error_deg=error)
+        if error > self.left_tolerance + 1e-9:
+            raise ValueError(f'Left workpiece orientation error {error:.3f} deg')
+
+    def plan_left_turn(self, node):
+        self.check_left_grip()
+        self.turn_grip_id = self.states['left'][1].command_id
+        joints = self.owner_joints(node)
+        relative = node.workpiece_attachments.get('left', (None, None))[1]
+        if relative is None:
+            raise ValueError('Missing left workpiece attachment')
+        flange = flange_pose(node, 'left')
+        current = compose_pose(*flange, relative)[1]
+        if angle_deg(quaternion_multiply(inverse(self.left_target), current)) <= self.left_tolerance:
+            return
+        # F * Rz(delta) * F_W = target. Project the required rotation onto local Z.
+        desired = quaternion_multiply(self.left_target, inverse(relative[1]))
+        delta = quaternion_multiply(inverse(flange[1]), desired)
+        if math.hypot(*delta[2:]) < 1e-8:
+            raise ValueError('Left workpiece target cannot be reached around tool Z')
+        start = joints[4]
+        limit = math.radians(self.limit)
+        goal = math.remainder(start + 2 * math.atan2(delta[2], delta[3]), math.tau)
+        goal = max(-limit, min(limit, goal))
+        half = (goal - start) / 2
+        rotated = quaternion_multiply(flange[1], (0., 0., math.sin(half), math.cos(half)))
+        predicted = quaternion_multiply(rotated, relative[1])
+        error = angle_deg(quaternion_multiply(inverse(self.left_target), predicted))
+        if error > self.left_tolerance + 1e-9:
+            raise ValueError(f'Left J5 cannot reach workpiece target: residual {error:.3f} deg')
+        self.turn_points = joint5_restore_waypoints(start, math.degrees(start - goal))
+        node.place_actions[1:1] = [('turn_left_j5', 'left')] * len(self.turn_points)
+        node.report('left_workpiece_turn_planned', target_rad=goal, residual_deg=error,
+                    target_xyzw=self.left_target, predicted_xyzw=predicted)
+
     def plan(self, node):
         side = self.owner
-        joints = node.current_arm_joints(side)
-        if joints is None or max(abs(a-b) for a, b in zip(joints, self.transition[side])) > .005:
-            raise ValueError('Owner is not at calibrated coaxial regrasp position')
+        joints = self.owner_joints(node)
         relative = node.workpiece_attachments.get(side, (None, None))[1]
         if relative is None:
             raise ValueError('Full workpiece attachment required for J5 alignment')
@@ -180,7 +244,10 @@ class Alignment:
         # The restore helper takes the angle to undo, not the signed move.
         self.waypoints = joint5_restore_waypoints(joints[4], math.degrees(joints[4] - self.goal))
         self.previous = joints[4]
-        self.fixed_pose = compose_pose(*flange_pose(node, side), relative)
+        fixed = compose_pose(*flange_pose(node, side), relative)
+        if side == 'left':
+            self.check_left_orientation(node, fixed[1])
+        self.fixed_pose = fixed
         node.report('alignment_j5_planned', arm=side, target_rad=self.goal,
                     yaw_deg=self.yaw[side], residual_deg=error)
 
@@ -190,7 +257,17 @@ class Alignment:
             if body is None or max(map(abs, body)) > .005:
                 raise ValueError('Alignment requires fresh feedback at zero torso joints')
             return self.transition[side]
+        if kind == 'turn_left_j5':
+            self.check_left_grip()
+            joints = self.owner_joints(node)
+            self.owner_j5 = self.turn_points.pop(0)
+            return (*joints[:4], self.owner_j5, *joints[5:])
         if kind == 'align_helper':
+            if self.owner == 'left':
+                self.check_left_grip()
+                self.owner_joints(node)
+                relative = node.workpiece_attachments['left'][1]
+                self.check_left_orientation(node, compose_pose(*flange_pose(node, 'left'), relative)[1])
             return self.holder[side]
         self.check_support()
         joints = node.current_arm_joints(side)

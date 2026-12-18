@@ -20,6 +20,9 @@ def params(name):
     return yaml.safe_load((CONFIG / name).read_text())['scene_vision_targets']['ros__parameters']
 
 
+LEFT_ZERO = (.04649147, -.69070628, .70557675, -.15140949)
+
+
 def yaw(angle):
     return (0., 0., math.sin(angle / 2), math.cos(angle / 2))
 
@@ -92,13 +95,14 @@ def step(cls, n, sent, task, miss=False):
                 n.rotations[arm] = (1., 0., 0., 0.)
             if kind == 'align_owner':
                 n.joints[arm] = n.alignment.transition[arm]
-                n.rotations[arm] = yaw(0.)
-            if kind == 'align_j5':
+                n.rotations[arm] = LEFT_ZERO if arm == 'left' else yaw(0.)
+                cls.on_gripper_state(n, arm, grip(5, .027))
+            if kind in ('align_j5', 'turn_left_j5'):
                 goal = sent[-1][1].position
                 assert goal[:4] == list(n.joints[arm][:4])
                 assert goal[5:] == [0., 0.]
                 n.joints[arm] = goal
-                n.rotations[arm] = yaw(goal[4])
+                n.rotations[arm] = quaternion_multiply(LEFT_ZERO, yaw(goal[4])) if arm == 'left' else yaw(goal[4])
             if kind == 'arm_preset':
                 relative = n.workpiece_attachments[arm][1]
                 n.rotations[arm] = quaternion_multiply(n.alignment.installation, inverse(relative[1]))
@@ -319,3 +323,78 @@ def test_j5_error_128_stops_immediately(monkeypatch):
     fault.enabled = False
     cls.on_gripper_state(n, 'right', fault)
     assert n.state == 'fault' and len(stops) == 1
+
+
+def test_left_turn_recorded_grasp_and_regrasp(monkeypatch):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
+    q = (6.9652403725875556e-06, -1.3443559023478685e-06, .4999982868024456, .8660263928681953)
+    n.workpiece_attachments['left'] = (-60., ((.000001523, -.000003123, .199997738), q))
+    for task in range(45):
+        step(cls, n, sent, task)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target'
+    plan, = [d for event, d in reports if event == 'left_workpiece_turn_planned']
+    assert math.degrees(plan['target_rad']) == pytest.approx(90., abs=.02)
+    checks = [d for event, d in reports if event == 'left_alignment_check']
+    assert len(checks) >= 2
+    for check in checks:
+        assert check['error_deg'] < .01
+        assert abs(sum(a*b for a,b in zip(check['workpiece_xyzw'],
+                    (.655142, .223675, -.036375, .720719)))) == pytest.approx(1., abs=1e-5)
+    moves = [d['step'] for event, d in reports if event == 'place_step_sent']
+    assert moves.index('turn_left_j5') < moves.index('align_helper') < moves.index('align_j5')
+
+
+def test_left_turn_full_orientation_tolerance(monkeypatch):
+    _, n, _, _ = mock_scene(monkeypatch, 'left', 'front')
+    def tilted(angle):
+        half = math.radians(angle)/2
+        return quaternion_multiply(n.alignment.left_target, (math.sin(half), 0., 0., math.cos(half)))
+    n.alignment.check_left_orientation(n, tuple(-v for v in tilted(10.)))
+    with pytest.raises(ValueError, match='orientation error'):
+        n.alignment.check_left_orientation(n, tilted(10.001))
+
+
+def test_left_unreachable_tilt_rejected_before_helper(monkeypatch):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
+    n.workpiece_attachments['left'] = (0., ((0., 0., .2), (1., 0., 0., 0.)))
+    for task in range(12):
+        step(cls, n, sent, task)
+        if n.state == 'fault':
+            break
+    assert n.state == 'fault'
+    assert not any(d['step'] in ('turn_left_j5', 'align_helper')
+                   for event, d in reports if event == 'place_step_sent')
+
+
+def test_left_turn_lost_grip_stops(monkeypatch):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'turn_left_j5')
+    stops = []
+    n.alignment_stop = NS(publish=stops.append)
+    cls.on_gripper_state(n, 'left', grip(5, 0.))
+    assert n.state == 'fault' and len(stops) == 1 and not n.place_actions
+
+
+def test_left_already_at_target_skips_turn(monkeypatch):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
+    relative = quaternion_multiply(inverse(LEFT_ZERO), n.alignment.left_target)
+    n.workpiece_attachments['left'] = (-150., ((0., 0., .2), relative))
+    for task in range(15):
+        step(cls, n, sent, task)
+        if n.place_step == ('align_helper', 'right'):
+            break
+    assert n.place_step == ('align_helper', 'right')
+    assert not any(event == 'left_workpiece_turn_planned' for event, _ in reports)
+
+
+def test_left_turn_wrong_flange_blocks_helper(monkeypatch):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'turn_left_j5')
+    for task in range(40, 46):
+        step(cls, n, sent, task)
+        if n.state == 'next' and n.place_actions[0][0] == 'align_helper':
+            break
+    n.rotations['left'] = LEFT_ZERO
+    step(cls, n, sent, 47)
+    assert n.state == 'fault' and not n.place_actions
+    assert not any(d['step'] == 'align_helper' for event, d in reports if event == 'place_step_sent')
