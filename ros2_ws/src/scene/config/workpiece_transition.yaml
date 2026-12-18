@@ -10,7 +10,7 @@ scene_vision_targets:
     holder_lift_m: 0.05
     holder_open_m: 0.040
     # 外夹闭合目标；仅到位而未触发电流保持时禁止解除内撑。
-    holder_clamp_m: 0.020
+    holder_clamp_m: 0.000
     # 排除空夹及刚启动即遇阻。需按现场夹持宽度标定。
     holder_min_contact_m: 0.002
     regrasp_open_m: 0.020

@@ -432,7 +432,7 @@ def test_alignment_gripper_widths(monkeypatch, owner):
             break
     helper = other(owner)
     assert commands == [
-        (helper, .040, 'holder_open'), (helper, .020, 'holder_clamp'),
+        (helper, .040, 'holder_open'), (helper, 0., 'holder_clamp'),
         (owner, 0., 'owner_release'), (owner, .020, 'owner_regrasp'),
         (helper, .040, 'holder_release'), (helper, 0., 'holder_reset')]
 

@@ -90,7 +90,7 @@ class Alignment:
             raise ValueError('installation_xyzw must be a unit quaternion')
         self.lift = number('holder_lift_m', .05, .001, .15)
         self.opening = number('holder_open_m', .040, .005, .098)
-        self.clamp = number('holder_clamp_m', .020, 0., self.opening - .003)
+        self.clamp = number('holder_clamp_m', 0., 0., self.opening - .003)
         self.min_contact = number('holder_min_contact_m', .002, .001, self.opening - .003)
         self.regrasp = number('regrasp_open_m', .020, .005, .098)
         self.limit = number('transition_j5_limit_deg', 170., 1., 170.)
