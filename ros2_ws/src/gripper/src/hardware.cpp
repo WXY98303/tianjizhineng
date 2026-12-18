@@ -1,3 +1,5 @@
+#include "homing_check.hpp"
+#include <rclcpp/utilities.hpp>
 #include "controller.hpp"
 #include "calibration.hpp"
 #include "motor_driver.hpp"
@@ -72,14 +74,18 @@ public:
         // The previous low speed homing could mistake friction mid-stroke for
         // the opening stop and overwrite the zero point there.
         motor_->disable();
-        if (!motor_->refresh_state() || !std::isfinite(motor_->get_motor_pos()) ||
-            std::abs(motor_->get_motor_spd()) > 0.05)
-            throw std::runtime_error("homing initial state invalid");
+        wait_for_homing_ready(*motor_, motor_id_,
+            [](auto delay) { std::this_thread::sleep_for(delay); },
+            [] { return rclcpp::ok(); }, std::cerr);
         GripperController sdk(motor_); // Shares the already initialized bus and motor.
         try {
             sdk.clear_error();
-            if (!motor_->refresh_state() || motor_->get_error_id() != 0)
-                throw std::runtime_error("homing driver fault remains");
+            if (!motor_->refresh_state())
+                throw std::runtime_error("homing feedback unavailable after clear_error");
+            const auto error = motor_->get_error_id();
+            if (error != 0)
+                throw std::runtime_error("homing driver fault remains: error_code=" + std::to_string(error));
+            if (!rclcpp::ok()) throw std::runtime_error("homing cancelled before enable");
             sdk.enable();
             if (!sdk.enabled())
                 throw std::runtime_error("homing enable failed");

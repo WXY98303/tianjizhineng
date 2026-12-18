@@ -765,3 +765,9 @@
 
 - 用户将仅Y越界受限A1的工具尖端边界改为左Y≤原始position2.y、右Y≥原始position2.y；肘部左≤position2.y−3cm/右≥position2.y+3cm保持。共享tip_limit_y仅无A2高侧profile时取消2cm余量，故候选筛选/评分、control全轨迹和driver检查同步生效；越界A2高侧±2cm边界保持。同步分类、流程/图及README/话题/优化。
 - 169项控制/驱动相关测试及837项scene测试通过，新增两臂旧2cm余量内的越界拒绝、边界包含及A2仍保留2cm回归；修正既有几何复用测试按profile取尖端边界。两包本地构建、Python编译及diff检查通过。未部署、未发送实机运动命令、未实机验证。
+
+### 2026-12-11：仅Y越界高倾角正背面统一命名A3
+
+- 用户要求将仅Y越界正面/背面高倾角两类由A2改A3。分流grasp_flow/日志flow改A3，新增outside_y_a3_routed、outside_a3_*及a3_completed事件；共享A2/A3准备/选臂/躯干及不附着保护显式兼容A3。普通A2八点及首段选优不变；A3保持原两直线/J7/复拍及全部Y约束。
+- outside_A2.yaml、outside_a2_*参数/内部状态、控制a2_high_side profile及预设名保留兼容，未恢复早期已删侧移A3。同步分类/流程/图、README/话题/优化和YAML注释。
+- 839项scene测试通过，覆盖两臂/首第二件/正背面A3全程动作与约束保持、flow/事件、复拍和不附着保护、普通A2及阈值回归。scene本地构建、Python编译及diff检查通过；未部署、未发送运动命令、未实机验证。
