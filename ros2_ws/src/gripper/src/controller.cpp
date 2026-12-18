@@ -23,6 +23,7 @@ void Controller::init(bool use_existing_zero) {
     }
 }
 void Controller::fail_safe() noexcept {
+    restore_enable_ = false;
     target_valid_ = false;
     current_limit_reached_ = false;
     homed_ = false;
@@ -50,6 +51,8 @@ Feedback Controller::sample() {
                 && !previous_.enabled && !state.enabled && !homed_ && !target_valid_;
             if (!already_disabled) {
                 reported_fault_ = 0;
+                const bool was_ready = homed_ && have_previous_ && previous_.enabled &&
+                                       !clear_attempted_;
                 const bool active = target_valid_;
                 const bool holding = current_limit_reached_;
                 fail_safe();
@@ -67,6 +70,8 @@ Feedback Controller::sample() {
                 HardwareState stopped{};
                 if (hardware_->read(stopped)) f.enabled = stopped.enabled;
                 else f.valid = false;
+                restore_enable_ = was_ready && f.valid && !f.enabled &&
+                                  stopped.error_code == state.error_code;
             }
         } else if (state.enabled && clear_attempted_ && !homed_) {
             // Do not accept an unexpected re-enable during or after fault clearing.
@@ -115,6 +120,7 @@ Feedback Controller::poll(bool auto_clear_error) {
         return f;
     }
     clear_attempted_ = true;
+    const bool restore = std::exchange(restore_enable_, false);
     const auto code = f.error_code;
     std::cerr << "[AUTO CLEAR] motor_id=" << motor_id_ << " error_code=" << code
               << " command_id=" << f.command_id << " disabled; attempting once\n";
@@ -122,14 +128,25 @@ Feedback Controller::poll(bool auto_clear_error) {
         hardware_->clear();
         f = sample();
         if (f.enabled) f.valid = false;
+        if (restore && f.valid && !f.error_code) {
+            // Reuse the confirmed zero only. fail_safe discarded the interrupted target.
+            homed_ = true;
+            hardware_->enable_position();
+            f = sample();
+            if (!f.valid || f.error_code || !f.enabled || !f.homed) {
+                fail_safe();
+                f.homed = false;
+                f.valid = false;
+            }
+        }
     } catch (...) {
         fail_safe();
         f.valid = false;
     }
     std::cerr << "[AUTO CLEAR] motor_id=" << motor_id_
-              << " success=" << (f.valid && !f.error_code && !f.enabled)
+              << " restore_requested=" << restore << " enabled_confirmed=" << (f.valid && f.enabled)
               << " valid=" << f.valid << " error_code=" << f.error_code
-              << " automatic motion inhibited; check device before ZERO and ENABLE\n";
+              << " target discarded\n";
     return f;
 }
 
@@ -149,12 +166,16 @@ Result Controller::command(const Command& cmd) {
         if (cmd.action == Action::SetCurrentThreshold) {
             current_threshold_a_ = cmd.current_threshold_a;
         } else if (cmd.action == Action::Disable) {
+            restore_enable_ = false;
+            previous_.enabled = false;
             hardware_->disable(); target_valid_ = false; current_limit_reached_ = false;
         } else if (cmd.action == Action::Clear) {
+            restore_enable_ = false;
             hardware_->clear();
             const auto f = sample();
             if (!f.valid || f.error_code != 0) return {false, "fault or communication failure remains"};
         } else if (cmd.action == Action::Zero) {
+            restore_enable_ = false;
             // The old calibration may be outside its stroke after a multi-turn reset.
             // Hardware::zero checks raw device feedback before moving; do not run
             // sample() against an origin known to be untrusted.
@@ -185,6 +206,7 @@ Result Controller::command(const Command& cmd) {
             case Action::Move:
                 if (!homed_ || !f.enabled) return {false, "ZERO and ENABLE required before MOVE"};
                 hardware_->move(cmd.position_m, cmd.speed_mps);
+                clear_attempted_ = false; // Only a new accepted motion rearms runtime recovery.
                 target_m_ = cmd.position_m; target_valid_ = true;
                 target_speed_mps_ = cmd.speed_mps; current_limit_reached_ = false;
                 break;

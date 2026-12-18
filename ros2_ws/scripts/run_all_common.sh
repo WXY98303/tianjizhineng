@@ -11,7 +11,7 @@ Usage: ./run_all_first.sh|./run_all_second.sh [--build] [robot_launch_argument:=
 run_all_first.sh  rehomes both grippers and enables them.
 run_all_second.sh reuses existing gripper zeros and enables them.
 Starts the dual-arm driver, feedback, control, and MQTT scene in the same session.
-auto_clear_error:=true enables one runtime fault clear per gripper after disable (default false).
+auto_clear_error:=true clears runtime faults once and restores prior enable with trusted zero (default false).
 Robot launch arguments are forwarded to scripts/run_real_robot.sh. Scene parameter
 defaults come from scene.launch.py; pass dry_run:=true for a preview.
 HELP

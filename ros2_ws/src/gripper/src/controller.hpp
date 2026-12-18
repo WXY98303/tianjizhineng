@@ -50,6 +50,7 @@ private:
     bool have_previous_{false};
     std::uint32_t reported_fault_{0};
     bool clear_attempted_{false};
+    bool restore_enable_{false};
     bool homed_{false};
     bool target_valid_{false};
     double target_m_{0.0};

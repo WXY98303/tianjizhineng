@@ -11,7 +11,8 @@ public:
     HardwareState state{0.085, 0, 0, 0, false};
     bool connected{true}, zero_ok{true}, throw_move{false}, throw_hold{false}, follow_moves{true};
     bool invalid_until_zero{false};
-    int clears{0};
+    int clears{0}, zeros{0}, enables{0};
+    bool ignore_enable{false};
     bool persistent{false}, throw_clear{false}, enable_on_clear{false};
     int holds{0}; double held_angle{0};
     int moves{0}, shutdowns{0}, reads{0}, disables{0};
@@ -23,8 +24,8 @@ public:
         if (invalid_until_zero) throw std::runtime_error("feedback outside calibrated stroke");
         out = state; return connected;
     }
-    bool zero() override { if (zero_ok) invalid_until_zero = false; return zero_ok; }
-    void enable_position() override { state.enabled = true; }
+    bool zero() override { ++zeros; if (zero_ok) invalid_until_zero = false; return zero_ok; }
+    void enable_position() override { ++enables; state.enabled = !ignore_enable; }
     void disable() override { ++disables; state.enabled = false; }
     void clear() override {
         ++clears;
@@ -110,6 +111,32 @@ int main() {
             h->state.error_code = 128;
             c.poll(true); c.poll(true);
             check(h->clears == 2, "successful ZERO did not rearm auto clear");
+        }
+        for (int mode = 0; mode < 3; ++mode) {
+            auto hardware = std::make_unique<Fake>(); auto* h = hardware.get();
+            Controller c(std::move(hardware)); c.init(true);
+            check(c.command({Action::Enable}).accepted, "initial enable");
+            check(c.command({Action::Move, .02, .01f, 12}).accepted, "initial move");
+            h->state.motor_current_a = 2;
+            check(c.sample().holding_position, "hold before recovery");
+            h->state.error_code = 128;
+            c.poll(true);
+            if (mode == 1) h->ignore_enable = true;
+            if (mode == 2) {
+                check(c.command({Action::Disable}).accepted, "manual disable");
+                c.poll(true);
+            }
+            const auto f = c.poll(true);
+            check(h->clears == 1 && !h->zeros && h->moves == 1 && h->holds == 1 &&
+                  !f.target_active && !f.holding_position, "unexpected recovery motion");
+            if (mode == 0) {
+                check(f.valid && f.enabled && f.homed && !f.error_code && h->enables == 2,
+                      "existing zero not restored");
+                check(c.command({Action::Move, .03, .01f, 13}).accepted, "new move rejected");
+            } else {
+                check(!f.homed && !h->state.enabled && h->enables == (mode == 1 ? 2 : 1),
+                      "failed enable or manual disable ignored");
+            }
         }
         for (int mode = 0; mode < 3; ++mode) {
             auto hardware = std::make_unique<Fake>(); auto* h = hardware.get();
