@@ -316,7 +316,7 @@ ros2 topic pub --once /scene/body_move std_msgs/msg/Int8 '{data: 2}'
 
 小车 HTTP 联动（以《小车与机械臂HTTP接口协议_v1.0.pdf》为准）：
 - 默认服务 `http://6.6.7.6:8092`，参数 `car_http_base_url`、`car_http_timeout_s`（默认 20 秒）。不再发布 `/scene/carPosition`，不再使用 `/parking_completed` 或 ROS 停车位的 1 Hz 重发。
-- 两件成功时躯干回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），跳过第二件时仍到 home。收到双臂完成反馈后，按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
+- 两件成功或跳过第二件仍持件时，躯干回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16）。收到双臂完成反馈后，按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
 - accepted 后每 0.5 秒 GET /status?requestId=...；小车行驶/对位/暂停及通信异常期间，scene 阻止后续机械臂动作。只有匹配当前 requestId 和 station 的 arrived 才能继续。抓取后行车期间收到 /scene/start place 时记住该请求，等 arrived 后才启动放置动作；自动循环中无需发送 place，到站后自动启动放置；单独手动grasp流程仍可发送place。
 - 调姿后的每一件先确认 HTTP arrived，再到 body_place_photo 并向 waitingforphoto 发送 place。
 - 坑位 1/5、2/6、3/7、4/8：右臂站点 S1、S2、S3、S4；左臂 S2、S3、S4、S5。新站点用新 requestId；同站点保留原请求并重新查询 /status，不重复发 /goto。例如双手正面放 1/2 号坑都在 S2，小车不换站。
@@ -341,9 +341,9 @@ ros2 service call /scene/car_retry std_srvs/srv/Trigger '{}'
 
 测试配置：grasp_require_s6_ready 默认 false，grasp 跳过 /ready 的 S6 检查，直接进入原夹爪闭合及拍照准备；正式运行设为 true 恢复 ready=true 且 currentStation=S6 检查。空闲、持件、控制器及订阅者检查保留。
 
-拍照无工件完成消息：仅已请求grasp拍照且处于idle/awaiting_second_target等待时，接收非retained的精确对象 {"label":"no","position1":"no","position2":"no","orientation":"no"}。四字段全部为no才判为本次抓取结束，关闭拍照接收门控；无已记录工件时自动执行end（body_home→双臂home→双夹爪0mm并等到位），有已记录背面工件且另一臂空闲时，优先双臂同步pre→躯干body_home→交换→双臂同步pre，再执行body_home及双臂home并进入place；仅有正面工件时先body_home及双臂home完成，再进入现有place流程（包含既有导航/交接/拍照/放置规则）。持件按workpiece_faces/attached_workpiece记录，部分no、旧消息或运动中消息不会触发完成；持件记录不完整时由放置入口报错，不清除记录。
+拍照无工件完成消息：仅已请求grasp拍照且处于idle/awaiting_second_target等待时，接收非retained的精确对象 {"label":"no","position1":"no","position2":"no","orientation":"no"}。四字段全部为no才判为本次抓取结束，关闭拍照接收门控；无已记录工件时自动执行end（body_home→双臂home→双夹爪0mm并等到位），有已记录背面工件且另一臂空闲时，优先双臂同步pre→躯干body_home→交换→双臂同步pre，再执行body_home及双臂编号16行车位并进入place；仅有正面工件时先body_home及双臂编号16行车位完成，再进入现有place流程（包含既有导航/交接/拍照/放置规则）。持件按workpiece_faces/attached_workpiece记录，部分no、旧消息或运动中消息不会触发完成；持件记录不完整时由放置入口报错，不清除记录。
 
-全no且背面持件时先双臂同步pre、躯干body_home，再完成交换并双臂回pre；交换失败停止，不进入放置。随后全no持件放置前回end姿态：躯干六轴到配置body_home并等待→双臂同步到home并等待→才调用放置流程及请求车辆移动。全程保持夹爪开度和持件记录，不执行end中的夹爪0mm动作；任一步失败停止，不请求车辆。空手全no仍执行完整end。
+全no且背面持件时先双臂同步pre、躯干body_home，再完成交换并双臂回pre；交换失败停止，不进入放置。全no仍持件时，躯干到body_home，双臂同步到编号16行车位后进入放置流程。若首站前还需补做调姿或交接，完成后再次到编号16才请求车辆移动。全程保持夹爪开度和持件记录，不执行end中的夹爪0mm动作；任一步失败停止，不请求车辆。空手全no仍执行完整end。
 
 其余越界忽略（不满足仅Y越界A1/A3例外）：无遮挡正面/背面α≤75°、无遮挡背面α>75°、有遮挡正面/背面任意有效α，均忽略目标并向waitingforphoto发送no，不请求新照片，保持原等待阶段及持件/计数；dry_run仅预览不发布，发布失败停止。范围外无遮挡正面/背面α>75°若X范围内且仅Y越界则进入受限A2，其余忽略并发送no。
 

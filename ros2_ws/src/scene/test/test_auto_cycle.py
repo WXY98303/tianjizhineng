@@ -58,7 +58,7 @@ def test_all_no_held_returns_for_confirmation_empty_ends(monkeypatch,held,active
         auto_cycle_active=active,grasp_photo_ready=True,restore_mode=False,preset_name=None,
         dry_run=False,control_state='completed',attached_workpiece=('left',0.) if held else None,
         workpiece_faces={'left':'front' if held else None,'right':None},report=Mock(),
-        arm_positions={('body_home','body_joints'):[0.]*6,('home','left'):[0.]*7,('home','right'):[0.]*7})
+        arm_positions={('body_home','body_joints'):[0.]*6,('grasp_success_cat_move_Arms_posture','left'):[0.]*7,('grasp_success_cat_move_Arms_posture','right'):[0.]*7})
     cls.tick(scene)
     assert scene.auto_cycle_active is held and not scene.grasp_photo_ready
     if held:

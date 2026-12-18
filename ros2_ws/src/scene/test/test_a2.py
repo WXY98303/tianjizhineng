@@ -77,7 +77,7 @@ def make_scene(monkeypatch, side, second=False):
         workpiece_faces={other: 'front', side: None} if second else {'left': None, 'right': None},
         workpiece_attachments={other: (0., None)} if second else {},
         arm_positions=load_arm_positions(Path(__file__).resolve().parents[1] /
-                                         'config' / 'arm_positions.json'),
+                                         'config' / 'arm_positions_1216.json'),
         target_publishers={arm: publisher(arm + '_pose') for arm in ('left', 'right')},
         ptp_publishers={arm: publisher(arm + '_ptp') for arm in ('left', 'right')},
         joint_publishers={arm: publisher(arm + '_joints') for arm in ('left', 'right')},
@@ -638,7 +638,7 @@ def test_ik_rejection_returns_pre_then_photo(monkeypatch, side, flow, second):
     assert scene.queue == payload(side)
 
 @pytest.mark.parametrize('terminal', ['completed', 'fault'])
-def test_empty_result_home_must_finish_before_place(monkeypatch, terminal):
+def test_empty_result_carry_must_finish_before_place(monkeypatch, terminal):
     from unittest.mock import Mock
     VisionTargets, scene, sent, reports = make_scene(monkeypatch, 'left', True)
     place = Mock()
@@ -646,15 +646,15 @@ def test_empty_result_home_must_finish_before_place(monkeypatch, terminal):
     scene.state = 'waiting'
     scene.post_grasp_targets = [
         ('empty_body_home','body_joints',[0.]*6,None),
-        ('left_empty_home','joints',[1.]*7,None),
-        ('right_empty_home','joints',[-1.]*7,None)]
+        ('left_empty_carry','joints',[1.]*7,None),
+        ('right_empty_carry','joints',[-1.]*7,None)]
     scene.post_grasp_dual_pending = False
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({'state':terminal,'task_id':'body-home'})))
     place.assert_not_called()
     if terminal == 'fault':
         assert not scene.post_grasp_targets
         return
-    assert scene.post_grasp_targets[0][0] == 'left_empty_home'
+    assert scene.post_grasp_targets[0][0] == 'left_empty_carry'
     scene.state = 'waiting'
     scene.waiting_task_id = None
     scene.post_grasp_dual_pending = True
@@ -680,7 +680,7 @@ def test_a2_j6_only_in_position2_y_interval(monkeypatch,y,turn):
 
 
 @pytest.mark.parametrize('source', ['left', 'right'])
-def test_empty_back_handover_precedes_home_and_place(monkeypatch, source):
+def test_empty_back_handover_precedes_carry_and_place(monkeypatch, source):
     from unittest.mock import Mock
     VisionTargets, scene, sent, reports = make_scene(monkeypatch, source)
     receiving = 'right' if source == 'left' else 'left'
@@ -710,7 +710,7 @@ def test_empty_back_handover_precedes_home_and_place(monkeypatch, source):
         {'state':'completed','task_id':'exchange-retreat'})))
     assert not scene.back_empty_place_pending
     assert [item[0] for item in scene.post_grasp_targets] == [
-        'left_return_pre', 'right_return_pre', 'empty_body_home', 'left_empty_home', 'right_empty_home']
+        'left_return_pre', 'right_return_pre', 'empty_body_home', 'left_empty_carry', 'right_empty_carry']
     assert scene.front_grasp_arms == [receiving]
     place.assert_not_called()
     assert not scene.grasp_photo_ready

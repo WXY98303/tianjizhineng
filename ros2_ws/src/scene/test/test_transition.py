@@ -398,3 +398,23 @@ def test_left_turn_wrong_flange_blocks_helper(monkeypatch):
     step(cls, n, sent, 47)
     assert n.state == 'fault' and not n.place_actions
     assert not any(d['step'] == 'align_helper' for event, d in reports if event == 'place_step_sent')
+
+
+@pytest.mark.parametrize('terminal', ['completed', 'fault'])
+def test_first_trip_after_extra_alignment_requires_carry(monkeypatch, terminal):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
+    n.alignment.ready.add('left')
+    n.place_after_handover = True
+    n.place_active = True
+    cls.plan_next_place(n)
+    assert n.place_step == ('dual_carry', 'grasp_success_cat_move_Arms_posture')
+    assert list(sent[-1][1].position) == [
+        *n.arm_positions[n.arm_positions[16], 'left'], *n.arm_positions[n.arm_positions[16], 'right']]
+    n.car_navigation.on_start.assert_not_called()
+    cls.on_control_status(n, NS(data=json.dumps(dict(state=terminal, task_id='carry'))))
+    n.car_navigation.on_start.assert_not_called()
+    if terminal == 'completed':
+        step(cls, n, sent, 1)
+        n.car_navigation.on_start.assert_called_once()
+    else:
+        assert n.state == 'fault'

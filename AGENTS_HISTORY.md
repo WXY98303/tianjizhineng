@@ -777,3 +777,8 @@
 - 用户要求配置文件和参数名称统一并区分A2/A3。outside_A2.yaml改名A3.yaml，launch路径入口改a3_config_file；A3专用outside_a2_*参数/内部状态改a3_*，控制profile改a3_high_side，不保留旧参数别名；安装清单/帮助/代码/测试/文档同步。共用outside_grasp_tilt_threshold_deg仍表示仅Y越界A1/A3分界。
 - A3独立正面直径a3_front_diameter_m和J6幅值a3_body_j6_turn_rad初值0.162m/0.5rad，避免普通A2参数影响A3；共用躯干平移/交接仍在A1.yaml。动作、数值和约束不变。
 - 851项scene测试、169项控制/驱动测试及三包本地构建通过，新增两臂A2/A3直径与J6独立性验证；真实ROS解析49项安装配置类型/值一致，launch仅a3_config_file。旧生成配置校验原哈希后备份到/tmp并退役；deploy脚本下次部署时归档远端旧源/安装文件。Python/shell语法及diff检查通过。未部署、未启动机器人、未实机验证。
+
+### 2026-12-11：中央Y方位过滤
+
+- 按用户要求，实际抓取臂中央Y/原始+Z方位命中时，交接/运动前发no并保留等待与持件；A1用position1.Y，A2/A3用position2.Y。六项central_grasp_*上下限写入A1.yaml并校验；同步流程/图/分类/README。
+- 923项测试通过；1项原有失败为配置0.86与测试预期0.82不符，保留配置。scene构建、Python编译及diff检查通过。未部署、未实机验证。

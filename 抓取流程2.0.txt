@@ -191,7 +191,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
 
 小车 HTTP 联动（以《小车与机械臂HTTP接口协议_v1.0.pdf》为准）：
 - 默认服务 `http://6.6.7.6:8092`，参数 `car_http_base_url`、`car_http_timeout_s`（默认 20 秒）。不再发布 `/scene/carPosition`，不再使用 `/parking_completed` 或 ROS 停车位的 1 Hz 重发。
-- 两件成功时躯干回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），跳过第二件时仍到 home。收到双臂完成反馈后，按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
+- 两件成功或跳过第二件仍持件时，躯干回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16）。收到双臂完成反馈后，按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
 - accepted 后每 0.5 秒 GET /status?requestId=...；小车行驶/对位/暂停及通信异常期间，scene 阻止后续机械臂动作。只有匹配当前 requestId 和 station 的 arrived 才能继续。抓取后行车期间收到 /scene/start place 时记住该请求，等 arrived 后才启动放置动作；自动循环中无需发送 place，到站后自动启动放置；单独手动grasp流程仍可发送place。
 - 每件调姿完成后先确认 HTTP arrived，再到 body_place_photo、发送 MQTT waitingforphoto=place。
 - 坑位 1/5、2/6、3/7、4/8：右臂站点 S1、S2、S3、S4；左臂 S2、S3、S4、S5。新站点用新 requestId；同站点保留原请求并重新查询 /status，不重复发 /goto。例如双手正面放 1/2 号坑都在 S2，小车不换站。
@@ -211,8 +211,8 @@ A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操�
 {"label":"no","position1":"no","position2":"no","orientation":"no"}。
 四字段全部为字符串no才关闭本次拍照门控；部分no或运动期间消息不触发。持件时保留/启用循环，先放完，再回S6重新grasp拍照确认；合法目标继续抓取，空手再次全no才执行end并结束循环。坑位满或故障时仍按原保护停止。
 空手：完整end（body_home→双臂home→双夹爪0mm并等到位）。
-仅正面持件：body_home→双臂home→现有place流程，保持夹爪开度和持件记录。
-背面持件且接收臂空闲：双臂同步pre→body_home→交换→双臂同步pre→body_home→双臂home→place。
+仅正面持件：body_home→双臂编号16行车位→现有place流程，保持夹爪开度和持件记录。
+背面持件且接收臂空闲：双臂同步pre→body_home→交换→双臂同步pre→body_home→双臂编号16行车位→place。
 交换或回姿态失败不进入放置；接收臂占用或交换配置不完整则拒绝，保留记录。
 
 2026-12-09部署状态：动态肘部边界及同侧outside_grasp预备位已部署到tianji，远端6个包构建成功，13项关键文件哈希核对一致。未启动机器人、未发送运动命令、未做实机验证。

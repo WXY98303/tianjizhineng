@@ -524,11 +524,13 @@ class VisionTargets(Node):
         if side_publisher is not None:
             side_publisher.publish(output)
 
-    def final_cleanup_targets(self, *, two_grasps=False):
-        preset = CARRY_PRESET if two_grasps else 'home'
-        step = 'carry' if two_grasps else 'home'
-        return [('body_zero', 'body_joints', (0.,) * 6, None)] + [
-            (f'{side}_{step}', 'joints', self.arm_positions.get((preset, side)), None)
+    def final_cleanup_targets(self, *, empty_result=False):
+        # An all-no photo continues via start_place; other finishes request navigation directly.
+        body = (('empty_body_home', 'body_joints', self.arm_positions['body_home', 'body_joints'], None)
+                if empty_result else ('body_zero', 'body_joints', (0.,) * 6, None))
+        step = 'empty_carry' if empty_result else 'carry'
+        return [body] + [
+            (f'{side}_{step}', 'joints', self.arm_positions.get((CARRY_PRESET, side)), None)
             for side in ('left', 'right')
         ]
 
@@ -626,7 +628,7 @@ class VisionTargets(Node):
                             *body_restore,
                         ]
                         if len(self.front_grasp_arms) == 2:
-                            self.post_grasp_targets.extend(VisionTargets.final_cleanup_targets(self, two_grasps=True))
+                            self.post_grasp_targets.extend(VisionTargets.final_cleanup_targets(self))
                     elif side == 'left':
                         self.back_first_arm = side
                         xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
@@ -1586,6 +1588,9 @@ class VisionTargets(Node):
                 self.place_target = None
                 if getattr(self, 'place_after_handover', False):
                     self.place_actions = [('parking', side), ('body_pose', 'body_place_photo')]
+                    # An alignment or handover before the first trip ended at pre.
+                    if getattr(self, 'place_items_completed', 0) == 0:
+                        self.place_actions.insert(0, ('dual_carry', CARRY_PRESET))
                 elif getattr(self, 'place_items_completed', 0) > 0:
                     self.place_actions = [('body_pose', 'body_place_photo'), ('parking', side)]
                 else:
@@ -1689,7 +1694,7 @@ class VisionTargets(Node):
                 xyz, q = self.arm_positions[detail, 'body_pose_ptp']
         elif kind == 'body_joints':
             publisher = self.body_joint_publisher
-        elif kind in ('dual_home', 'dual_pre'):
+        elif kind in ('dual_home', 'dual_pre', 'dual_carry'):
             publisher = self.dual_joint_publisher
         elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5'):
             publisher = self.joint_publishers[detail]
@@ -1769,9 +1774,11 @@ class VisionTargets(Node):
             if kind == 'body_joints':
                 command.name = [f'body_joint_{i}' for i in range(1, 7)]
                 command.position = list(self.arm_positions['body_home', 'body_joints'])
-            elif kind in ('dual_home', 'dual_pre'):
+            elif kind in ('dual_home', 'dual_pre', 'dual_carry'):
                 command.name = [f'{side}_joint_{i}' for side in ('left', 'right') for i in range(1, 8)]
-                preset = 'pre' if kind == 'dual_pre' else 'home'
+                preset = {'dual_pre': 'pre', 'dual_home': 'home', 'dual_carry': CARRY_PRESET}[kind]
+                if any((preset, side) not in self.arm_positions for side in ('left', 'right')):
+                    raise ValueError(f'Missing dual-arm preset {preset}')
                 command.position = [*self.arm_positions[preset, 'left'],
                                     *self.arm_positions[preset, 'right']]
             elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5'):
@@ -2333,9 +2340,7 @@ class VisionTargets(Node):
                             self.post_grasp_targets = [
                                 ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
                                 ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
-                                ('empty_body_home', 'body_joints', self.arm_positions['body_home', 'body_joints'], None),
-                                ('left_empty_home', 'joints', self.arm_positions['home', 'left'], None),
-                                ('right_empty_home', 'joints', self.arm_positions['home', 'right'], None),
+                                *VisionTargets.final_cleanup_targets(self, empty_result=True),
                             ]
                             self.report('empty_back_handover_completed')
                         elif getattr(self, 'back_second_skip', False):
@@ -2394,9 +2399,9 @@ class VisionTargets(Node):
                                 self.alignment.begin(self, self.attached_workpiece[0], first=True)
                             except ValueError as exc:
                                 VisionTargets.fail_alignment(self, str(exc))
-                        elif step in ('left_empty_home', 'right_empty_home'):
+                        elif step in ('left_empty_carry', 'right_empty_carry'):
                             self.state = 'idle'
-                            self.report('empty_place_home_completed')
+                            self.report('empty_place_carry_completed')
                             VisionTargets.start_place(self)
                         elif step in ('left_home', 'right_home', 'left_carry', 'right_carry'):
                             VisionTargets.finish_post_grasp(self)
@@ -2764,14 +2769,10 @@ class VisionTargets(Node):
                 self.state = 'idle'
                 self.report('grasp_empty_completed', next_action='place' if held else 'end')
                 if held:
-                    required = [('body_home', 'body_joints'), ('home', 'left'), ('home', 'right')]
+                    required = [('body_home', 'body_joints'), (CARRY_PRESET, 'left'), (CARRY_PRESET, 'right')]
                     if any(key not in self.arm_positions for key in required):
-                        raise ValueError('Empty-result placement requires body_home and both home presets')
-                    self.post_grasp_targets = [
-                        ('empty_body_home', 'body_joints', self.arm_positions['body_home', 'body_joints'], None),
-                        ('left_empty_home', 'joints', self.arm_positions['home', 'left'], None),
-                        ('right_empty_home', 'joints', self.arm_positions['home', 'right'], None),
-                    ]
+                        raise ValueError(f'Empty-result placement requires body_home and both {CARRY_PRESET} targets')
+                    self.post_grasp_targets = VisionTargets.final_cleanup_targets(self, empty_result=True)
                     source = next((side for side in ('left', 'right')
                                    if getattr(self, 'workpiece_faces', {}).get(side) == 'back'), None)
                     if source is not None:
@@ -2794,7 +2795,7 @@ class VisionTargets(Node):
                         self.report('empty_back_handover_queued', arm=source)
                     self.state = 'next'
                     self.next_at = time.monotonic() + .2
-                    self.report('empty_place_home_started')
+                    self.report('empty_place_carry_started')
                 else:
                     VisionTargets.handle_start(self, SimpleNamespace(data='end'))
                 return
