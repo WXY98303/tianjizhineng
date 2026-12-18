@@ -54,6 +54,8 @@ def handover_steps(source):
 
 
 class Alignment:
+    GRIPPER_TIMEOUT_S = 1.0
+
     def __init__(self, node, array_type):
         def array(name, size):
             values = node.declare_parameter(name, array_type).value
@@ -126,12 +128,12 @@ class Alignment:
             raise ValueError(f'Invalid {side} gripper feedback for alignment: valid={state.valid} '
                              f'enabled={state.enabled} error_code={state.error_code} '
                              f'position_m={state.position_m} command_id={state.command_id}')
-        if age > .5:
-            # A shared RS485 MOVE includes an extra read. Never advance on an old sample.
-            if allow_wait and age < 1.0:
-                return None
+        if age >= self.GRIPPER_TIMEOUT_S:
             raise ValueError(f'Stale {side} gripper feedback for alignment: age={age:.3f}s '
                              f'command_id={state.command_id}')
+        # During inner grip changes wait for a recent hold before advancing.
+        if allow_wait and age > .5:
+            return None
         return state
 
     def supporting(self, state):

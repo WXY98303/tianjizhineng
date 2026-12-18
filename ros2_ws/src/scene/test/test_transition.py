@@ -273,12 +273,18 @@ def test_support_fault_during_release(monkeypatch, failure):
     assert n.state == 'fault' and not n.place_actions
 
 
-def test_stale_support_stops_j5_without_grace(monkeypatch):
+def test_j5_support_timeout_at_one_second(monkeypatch):
     cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'align_j5')
     stops = []
     n.alignment_stop = NS(publish=stops.append)
     stamp, hold = n.alignment.states['right']
-    n.alignment.states['right'] = (stamp - .55, hold)
+    import scene.transition as transition
+    monkeypatch.setattr(transition, 'time', NS(monotonic=lambda: stamp))
+    for age in (.533, .999):
+        n.alignment.states['right'] = (stamp - age, hold)
+        cls.tick(n)
+        assert n.state == 'waiting' and not stops
+    n.alignment.states['right'] = (stamp - 1., hold)
     cls.tick(n)
     assert n.state == 'fault' and len(stops) == 1
 
@@ -289,3 +295,27 @@ def test_late_hold_cannot_overwrite_timeout_between_ticks(monkeypatch):
     n.alignment.states['left'] = (stamp - 1.01, hold)
     cls.on_gripper_state(n, 'left', hold)
     assert n.state == 'fault' and not n.place_actions
+
+
+def test_gripper_stamp_independent_of_arm_pose_timeout(monkeypatch):
+    cls, n, _, _ = mock_scene(monkeypatch, 'left', 'front')
+    msg = grip(2, .02, True)
+    msg.stamp = NS(sec=9, nanosec=467000000)
+    cls.on_gripper_state(n, 'right', msg)
+    assert n.alignment.feedback('right') is msg
+    old = grip(3, .01, True)
+    old.stamp = NS(sec=9, nanosec=0)
+    cls.on_gripper_state(n, 'right', old)
+    assert n.alignment.feedback('right') is msg
+    assert n.max_arm_pose_age_ns == 500000000
+
+
+def test_j5_error_128_stops_immediately(monkeypatch):
+    cls, n, _, _ = pending_alignment(monkeypatch, 'left', 'align_j5')
+    stops = []
+    n.alignment_stop = NS(publish=stops.append)
+    fault = grip(n.alignment.support_id, .012)
+    fault.error_code = 128
+    fault.enabled = False
+    cls.on_gripper_state(n, 'right', fault)
+    assert n.state == 'fault' and len(stops) == 1

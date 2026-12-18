@@ -696,7 +696,7 @@ class VisionTargets(Node):
             # Reject delayed samples even if the callback itself just ran.
             stamp_ns = message.stamp.sec * 10**9 + message.stamp.nanosec
             age_ns = self.get_clock().now().nanoseconds - stamp_ns
-            if not 0 <= age_ns <= self.max_arm_pose_age_ns:
+            if not 0 <= age_ns < Alignment.GRIPPER_TIMEOUT_S * 10**9:
                 return
             monitoring = self.place_active and alignment.support_id is not None and side != alignment.owner
             try:
