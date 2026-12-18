@@ -771,3 +771,9 @@
 - 用户要求将仅Y越界正面/背面高倾角两类由A2改A3。分流grasp_flow/日志flow改A3，新增outside_y_a3_routed、outside_a3_*及a3_completed事件；共享A2/A3准备/选臂/躯干及不附着保护显式兼容A3。普通A2八点及首段选优不变；A3保持原两直线/J7/复拍及全部Y约束。
 - outside_A2.yaml、outside_a2_*参数/内部状态、控制a2_high_side profile及预设名保留兼容，未恢复早期已删侧移A3。同步分类/流程/图、README/话题/优化和YAML注释。
 - 839项scene测试通过，覆盖两臂/首第二件/正背面A3全程动作与约束保持、flow/事件、复拍和不附着保护、普通A2及阈值回归。scene本地构建、Python编译及diff检查通过；未部署、未发送运动命令、未实机验证。
+
+### 2026-12-11：A3配置及参数统一命名
+
+- 用户要求配置文件和参数名称统一并区分A2/A3。outside_A2.yaml改名A3.yaml，launch路径入口改a3_config_file；A3专用outside_a2_*参数/内部状态改a3_*，控制profile改a3_high_side，不保留旧参数别名；安装清单/帮助/代码/测试/文档同步。共用outside_grasp_tilt_threshold_deg仍表示仅Y越界A1/A3分界。
+- A3独立正面直径a3_front_diameter_m和J6幅值a3_body_j6_turn_rad初值0.162m/0.5rad，避免普通A2参数影响A3；共用躯干平移/交接仍在A1.yaml。动作、数值和约束不变。
+- 851项scene测试、169项控制/驱动测试及三包本地构建通过，新增两臂A2/A3直径与J6独立性验证；真实ROS解析49项安装配置类型/值一致，launch仅a3_config_file。旧生成配置校验原哈希后备份到/tmp并退役；deploy脚本下次部署时归档远端旧源/安装文件。Python/shell语法及diff检查通过。未部署、未启动机器人、未实机验证。
