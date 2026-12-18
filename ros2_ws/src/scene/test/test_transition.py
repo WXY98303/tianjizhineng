@@ -206,3 +206,15 @@ def test_old_hold_feedback_cannot_release_owner(monkeypatch):
     cls.on_gripper_state(n, 'left', grip(n.alignment.command, .021, True))
     assert n.state == 'gripper_waiting' and n.alignment.support_id is None
     assert not any(topic == 'right_gripper' for topic, *_ in sent)
+
+
+def test_holder_presets_within_tianji_joint_limits():
+    # Signed limits in degrees from tianji /gento_driver/raw_state, 2026-12-18.
+    limits = [(-173, 173), (-105, 105), (-173, 173), (-145, 45),
+              (-173, 173), (-60, 60), (-90, 90)]
+    config = params('workpiece_transition.yaml')
+    for side in ('left', 'right'):
+        joints = config[f'{side}_pre_workpiece_holder']
+        assert len(joints) == len(limits)
+        for angle, (low, high) in zip(joints, limits):
+            assert low <= math.degrees(angle) <= high
