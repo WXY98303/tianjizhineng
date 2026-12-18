@@ -23,6 +23,7 @@ def make_node(context):
         LaunchConfiguration('motor_id').perform(context),
         LaunchConfiguration('calibration_path').perform(context))
     parameters = {
+        'auto_clear_error': ParameterValue(LaunchConfiguration('auto_clear_error'), value_type=bool),
         'port': ParameterValue(LaunchConfiguration('port'), value_type=str),
         'motor_id': motor_id,
         'calibration_path': calibration,
@@ -40,6 +41,7 @@ def make_node(context):
 
 def generate_launch_description():
     defaults = {
+        'auto_clear_error': 'false',
         'side': 'left', 'namespace': 'gripper', 'port': '/dev/gripper_rs485',
         'baud_rate': '115200', 'use_existing_zero': 'false',
         'auto_home': 'false',

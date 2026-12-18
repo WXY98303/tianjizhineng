@@ -787,3 +787,8 @@
 
 - 用户要求start后S6自动grasp，放置站自动place，全部放完回位后自动start，直到空手时抓取MQTT四字段全no。新增auto_cycle_active：start启用，空手合法全no/end关闭；全no仍持件先放完再返回S6拍照确认。沿用入口检查、可配置ready检查、导航失败/重试与8坑容量限制，满位不重置坑位并停止循环；单独grasp/place不启用循环。同步总览/话题/流程及图；归档最旧详细记录至AGENTS_HISTORY.md以控制体积。
 - 930项scene测试通过，1项原有配置0.86/测试预期0.82不一致仍失败；新增自动到站、回程、全no持件/空手、满位及ready门控验证。scene本地构建、Python编译和diff检查通过。未部署、未发送实机命令、未实机验证。
+
+### 2026-12-11：左右臂放置XYZ补偿
+
+- 用户要求place.yaml分别配置左右臂XYZ偏移，默认0mm。新增六项place_{left,right}_offset_{x,y,z}_m，单位米、有限且[-1,1]；按实际放置臂在body_base对视觉position1加偏移后反算法兰，姿态与5cm悬停差保持，重复收件不累加。launch新增place_config_file并默认加载/校验，setup安装；日志区分原始/偏移/补偿目标，流程图文同步。
+- 966项scene测试通过，原有0.86/0.82预期不一致1项失败保留；scene构建、ROS六项double零值/安装一致核对、launch参数、语法及diff检查通过。未部署、未实机验证。

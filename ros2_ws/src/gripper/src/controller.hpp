@@ -40,12 +40,16 @@ public:
     void init(bool use_existing_zero = false);
     Result command(const Command& command);
     Feedback sample();
+    // Only periodic feedback may trigger automatic clearing, never command prechecks.
+    Feedback poll(bool auto_clear_error);
 private:
     void fail_safe() noexcept;
     std::unique_ptr<Hardware> hardware_;
     int motor_id_;
     HardwareState previous_{};
     bool have_previous_{false};
+    std::uint32_t reported_fault_{0};
+    bool clear_attempted_{false};
     bool homed_{false};
     bool target_valid_{false};
     double target_m_{0.0};

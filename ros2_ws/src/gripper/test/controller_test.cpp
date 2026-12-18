@@ -11,6 +11,8 @@ public:
     HardwareState state{0.085, 0, 0, 0, false};
     bool connected{true}, zero_ok{true}, throw_move{false}, throw_hold{false}, follow_moves{true};
     bool invalid_until_zero{false};
+    int clears{0};
+    bool persistent{false}, throw_clear{false}, enable_on_clear{false};
     int holds{0}; double held_angle{0};
     int moves{0}, shutdowns{0}, reads{0}, disables{0};
     double minimum_position_m{0};
@@ -24,7 +26,12 @@ public:
     bool zero() override { if (zero_ok) invalid_until_zero = false; return zero_ok; }
     void enable_position() override { state.enabled = true; }
     void disable() override { ++disables; state.enabled = false; }
-    void clear() override { state.error_code = 0; }
+    void clear() override {
+        ++clears;
+        if (throw_clear) throw std::runtime_error("clear failed");
+        if (!persistent) state.error_code = 0;
+        if (enable_on_clear) state.enabled = true;
+    }
     void move(double p, float) override {
         if (throw_move) throw std::runtime_error("transport failure");
         ++moves; if (follow_moves) state.position_m = p;
@@ -77,6 +84,48 @@ int main() {
             check(c.sample().valid && h->disables == 5, "reconfirm after invalid read");
             check(c.command({Action::Clear}).accepted && !c.sample().homed, "no automatic zero");
             check(!c.command({Action::Enable}).accepted, "no enable after lost zero");
+        }
+        {
+            auto hardware = std::make_unique<Fake>(); auto* h = hardware.get();
+            Controller c(std::move(hardware)); c.init(true);
+            check(c.command({Action::Enable}).accepted, "enable before auto clear");
+            check(c.command({Action::Move, .02, .01f, 12}).accepted, "move before fault");
+            h->state.error_code = 128;
+            check(c.poll(false).error_code == 128 && c.poll(false).error_code == 128 &&
+                  h->clears == 0, "disabled auto clear touched the device");
+            check(c.poll(true).error_code == 128 && h->clears == 0, "fault must be visible first");
+            h->connected = false;
+            check(!c.poll(true).valid && h->clears == 0, "cleared during communication loss");
+            h->connected = true;
+            check(c.poll(true).error_code == 128 && h->clears == 0, "lost fault confirmation");
+            const auto cleared = c.poll(true);
+            check(h->clears == 1 && cleared.valid && !cleared.error_code && !cleared.enabled &&
+                  !cleared.homed && !cleared.target_active && !cleared.holding_position &&
+                  cleared.command_id == 12, "unsafe state after auto clear");
+            check(!c.command({Action::Enable}).accepted &&
+                  !c.command({Action::Move, .02, .01f}).accepted && h->moves == 1,
+                  "auto clear allowed motion without zero");
+            check(c.command({Action::Zero}).accepted && c.command({Action::Enable}).accepted,
+                  "explicit recovery failed");
+            h->state.error_code = 128;
+            c.poll(true); c.poll(true);
+            check(h->clears == 2, "successful ZERO did not rearm auto clear");
+        }
+        for (int mode = 0; mode < 3; ++mode) {
+            auto hardware = std::make_unique<Fake>(); auto* h = hardware.get();
+            Controller c(std::move(hardware)); c.init(true);
+            h->persistent = mode == 0;
+            h->throw_clear = mode == 1;
+            h->enable_on_clear = mode == 2;
+            h->state.error_code = 128;
+            c.poll(true);
+            h->state.error_code = 4;
+            check(c.poll(true).error_code == 4 && h->clears == 0, "changed code cleared early");
+            const auto result = c.poll(true);
+            check((!result.valid || result.error_code) && !h->state.enabled,
+                  "clear failure hidden or motor enabled");
+            for (int i = 0; i < 5; ++i) c.poll(true);
+            check(h->clears == 1 && !h->state.enabled, "repeated automatic clear");
         }
         for (double threshold : {0.0, -0.1, std::numeric_limits<double>::infinity(),
                                  std::numeric_limits<double>::quiet_NaN()}) {

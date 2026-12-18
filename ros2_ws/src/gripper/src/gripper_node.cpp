@@ -18,6 +18,9 @@
 class GripperNode : public rclcpp::Node {
  public:
   GripperNode() : Node("gripper") {
+    rcl_interfaces::msg::ParameterDescriptor clear_descriptor;
+    clear_descriptor.read_only = true;
+    auto_clear_error_ = declare_parameter<bool>("auto_clear_error", false, clear_descriptor);
     const auto port = declare_parameter<std::string>("port", "/dev/ttyUSB0");
     const bool dual = declare_parameter<bool>("dual_gripper", false);
     const bool auto_enable = declare_parameter<bool>("auto_enable", false);
@@ -57,8 +60,8 @@ class GripperNode : public rclcpp::Node {
     timer_ = create_wall_timer(poll->interval(), [this, poll]() {
       publish_state(*sides_[poll->next()]);
     });
-    RCLCPP_INFO(get_logger(), "Ready on %s with %zu device(s); auto_enable=%s",
-                port.c_str(), sides_.size(), auto_enable ? "true" : "false");
+    RCLCPP_INFO(get_logger(), "Ready on %s with %zu device(s); auto_enable=%s auto_clear_error=%s",
+                port.c_str(), sides_.size(), auto_enable ? "true" : "false", auto_clear_error_ ? "true" : "false");
   }
  private:
   struct Side {
@@ -130,7 +133,7 @@ class GripperNode : public rclcpp::Node {
   }
   void publish_state(Side& side) {
     const auto start = Side::Clock::now();
-    const auto f = side.controller->sample();
+    const auto f = side.controller->poll(auto_clear_error_);
     const auto end = Side::Clock::now();
     gripper::msg::GripperState out;
     out.stamp = now();
@@ -173,6 +176,7 @@ class GripperNode : public rclcpp::Node {
       side.max_gap_ms = side.max_sample_ms = 0.;
     }
   }
+  bool auto_clear_error_{false};
   std::vector<std::unique_ptr<Side>> sides_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

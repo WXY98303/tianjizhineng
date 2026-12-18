@@ -9,6 +9,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     calibration = get_package_share_directory('gripper') + '/config/calibration.csv'
     defaults = {
+        'auto_clear_error': 'false',
         'port': '/dev/gripper_rs485', 'baud_rate': '115200',
         'left_id': '1', 'right_id': '2', 'feedback_rate_hz': '10.0',
         'left_auto_home': 'false', 'right_auto_home': 'false',
@@ -21,7 +22,7 @@ def generate_launch_description():
                   'auto_enable': ParameterValue(LaunchConfiguration('auto_enable'), value_type=bool),
                   'left.calibration_path': calibration,
                   'right.calibration_path': calibration}
-    for name, kind in [('port', str), ('baud_rate', int), ('feedback_rate_hz', float)]:
+    for name, kind in [('auto_clear_error', bool), ('port', str), ('baud_rate', int), ('feedback_rate_hz', float)]:
         parameters[name] = ParameterValue(LaunchConfiguration(name), value_type=kind)
     for side in ('left', 'right'):
         for suffix, key, kind in [('id', 'motor_id', int),

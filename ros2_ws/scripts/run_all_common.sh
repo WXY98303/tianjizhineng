@@ -11,6 +11,7 @@ Usage: ./run_all_first.sh|./run_all_second.sh [--build] [robot_launch_argument:=
 run_all_first.sh  rehomes both grippers and enables them.
 run_all_second.sh reuses existing gripper zeros and enables them.
 Starts the dual-arm driver, feedback, control, and MQTT scene in the same session.
+auto_clear_error:=true enables one runtime fault clear per gripper after disable (default false).
 Robot launch arguments are forwarded to scripts/run_real_robot.sh. Scene parameter
 defaults come from scene.launch.py; pass dry_run:=true for a preview.
 HELP
@@ -42,10 +43,20 @@ for package in gento_driver scene gripper; do
   fi
 done
 
+gripper_args=()
+robot_args=()
+for arg in "$@"; do
+  case "$arg" in
+    auto_clear_error:=true|auto_clear_error:=false) gripper_args+=("$arg") ;;
+    auto_clear_error:=*) echo "auto_clear_error must be true or false" >&2; exit 2 ;;
+    *) robot_args+=("$arg") ;;
+  esac
+done
+
 if [[ "$gripper_mode" == first ]]; then
-  ./scripts/run_gripper_frist.sh &
+  ./scripts/run_gripper_frist.sh "${gripper_args[@]}" &
 else
-  ./scripts/run_gripper_second.sh &
+  ./scripts/run_gripper_second.sh "${gripper_args[@]}" &
 fi
 gripper_pid=$!
 
@@ -58,7 +69,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-./scripts/run_real_robot.sh start_scene:=true "$@" &
+./scripts/run_real_robot.sh start_scene:=true "${robot_args[@]}" &
 robot_pid=$!
 
 set +e

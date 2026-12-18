@@ -49,6 +49,7 @@ Feedback Controller::sample() {
             const bool already_disabled = have_previous_ && previous_.error_code == state.error_code
                 && !previous_.enabled && !state.enabled && !homed_ && !target_valid_;
             if (!already_disabled) {
+                reported_fault_ = 0;
                 const bool active = target_valid_;
                 const bool holding = current_limit_reached_;
                 fail_safe();
@@ -67,6 +68,10 @@ Feedback Controller::sample() {
                 if (hardware_->read(stopped)) f.enabled = stopped.enabled;
                 else f.valid = false;
             }
+        } else if (state.enabled && clear_attempted_ && !homed_) {
+            // Do not accept an unexpected re-enable during or after fault clearing.
+            fail_safe();
+            f.valid = false;
         } else if (state.enabled && target_valid_ && !current_limit_reached_ &&
                    std::abs(state.motor_current_a) >= current_threshold_a_) {
             hardware_->hold_position(state.motor_position_rad, target_speed_mps_);
@@ -98,7 +103,38 @@ Feedback Controller::sample() {
         std::chrono::system_clock::now().time_since_epoch()).count());
     return f;
 }
+Feedback Controller::poll(bool auto_clear_error) {
+    auto f = sample();
+    if (!auto_clear_error || !f.valid || !f.error_code || f.enabled || clear_attempted_) {
+        reported_fault_ = 0;
+        return f;
+    }
+    // Publish the fault before attempting recovery. Confirm it on a separate poll.
+    if (reported_fault_ != f.error_code) {
+        reported_fault_ = f.error_code;
+        return f;
+    }
+    clear_attempted_ = true;
+    const auto code = f.error_code;
+    std::cerr << "[AUTO CLEAR] motor_id=" << motor_id_ << " error_code=" << code
+              << " command_id=" << f.command_id << " disabled; attempting once\n";
+    try {
+        hardware_->clear();
+        f = sample();
+        if (f.enabled) f.valid = false;
+    } catch (...) {
+        fail_safe();
+        f.valid = false;
+    }
+    std::cerr << "[AUTO CLEAR] motor_id=" << motor_id_
+              << " success=" << (f.valid && !f.error_code && !f.enabled)
+              << " valid=" << f.valid << " error_code=" << f.error_code
+              << " automatic motion inhibited; check device before ZERO and ENABLE\n";
+    return f;
+}
+
 Result Controller::command(const Command& cmd) {
+    reported_fault_ = 0;
     if (cmd.action == Action::SetCurrentThreshold &&
         (!std::isfinite(cmd.current_threshold_a) || cmd.current_threshold_a <= 0))
         return {false, "current threshold must be finite and positive"};
@@ -131,6 +167,7 @@ Result Controller::command(const Command& cmd) {
                 fail_safe(); return {false, "zero completion state not confirmed"};
             }
             homed_ = true;
+            clear_attempted_ = false;
         } else {
             const auto f = sample();
             if (!f.valid || f.error_code != 0) return {false, "feedback unavailable or driver fault"};
