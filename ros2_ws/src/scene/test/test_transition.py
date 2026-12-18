@@ -325,6 +325,20 @@ def test_j5_error_128_stops_immediately(monkeypatch):
     assert n.state == 'fault' and len(stops) == 1
 
 
+def test_left_turn_first_round_with_clockwise_offset(monkeypatch):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
+    q = (2.0695764943658808e-05, -4.1977127554736204e-06, .9238821827384623, -.382677033505382)
+    n.workpiece_attachments['left'] = (135., ((.0000155824, .00000196, .199999803), q))
+    for task in range(45):
+        step(cls, n, sent, task)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target'
+    plan, = [d for event, d in reports if event == 'left_workpiece_turn_planned']
+    assert math.degrees(plan['target_rad']) == pytest.approx(170.)
+    assert plan['residual_deg'] == pytest.approx(5., abs=.02)
+
+
 def test_left_turn_recorded_grasp_and_regrasp(monkeypatch):
     cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
     q = (6.9652403725875556e-06, -1.3443559023478685e-06, .4999982868024456, .8660263928681953)
@@ -335,13 +349,13 @@ def test_left_turn_recorded_grasp_and_regrasp(monkeypatch):
             break
     assert n.state == 'awaiting_second_target'
     plan, = [d for event, d in reports if event == 'left_workpiece_turn_planned']
-    assert math.degrees(plan['target_rad']) == pytest.approx(90., abs=.02)
+    assert math.degrees(plan['target_rad']) == pytest.approx(-20., abs=.02)
     checks = [d for event, d in reports if event == 'left_alignment_check']
     assert len(checks) >= 2
     for check in checks:
         assert check['error_deg'] < .01
         assert abs(sum(a*b for a,b in zip(check['workpiece_xyzw'],
-                    (.655142, .223675, -.036375, .720719)))) == pytest.approx(1., abs=1e-5)
+                    (.19254548, .66494535, -.61125554, .38358908)))) == pytest.approx(1., abs=1e-5)
     moves = [d['step'] for event, d in reports if event == 'place_step_sent']
     assert moves.index('turn_left_j5') < moves.index('align_helper') < moves.index('align_j5')
 

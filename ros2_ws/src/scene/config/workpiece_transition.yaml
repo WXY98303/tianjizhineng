@@ -20,7 +20,7 @@ scene_vision_targets:
     transition_j5_limit_deg: 170.0
     max_place_correction_deg: 10.0
     # 左臂持件到调角位后、辅助外夹前的 body_base 工件姿态
-    left_alignment_xyzw: [0.655142, 0.223675, -0.036375, 0.720719]
+    left_alignment_xyzw: [0.19254548, 0.66494535, -0.61125554, 0.38358908]
     left_alignment_tolerance_deg: 10.0
     # body_base 工件安装姿态 xyzw
     installation_xyzw: [-0.7131867138480793, 0.7006640873190593, -0.010908242278508595, 0.017763957394702677]
