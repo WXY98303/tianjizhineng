@@ -5,7 +5,7 @@
 1. **进站拍照**。发送一次 `start`。S6 到站后自动启动抓取，双夹爪收至 0 mm，双臂到 pre，躯干到 body_photo，再请求视觉拍照。
 2. **抓首件**。正常无遮挡 A1 按 position1.Y 选臂（非负左、负右），接近 position1，直线进给至 position2，内撑至 27 mm 或满足电流保持条件。退回 position1，躯干 J4 增加 0.25 rad，回 pre 和 body_photo。A2、A3 和遮挡处理完成后复拍，不增加持件计数。
 3. **先调首件**。躯干回 body_home。正面由原臂继续持件，背面立即交接给另一臂。左臂持件时先带件转到目标姿态。空闲臂张开 45 mm、上升 50 mm、外夹固定。确认保持并通过预检后，持件臂解除内撑，仅转 J5，再内撑并更新夹持关系。辅助臂松开、下降、收回。
-4. **再抓第二件**。双臂回 pre、躯干回 body_photo，重新请求拍照。由刚才的辅助臂抓取。第二件 Y 超限时发 no 继续等候。抓到后保留原朝向，躯干回零、双臂回 home，按已调姿首件选择放置站。
+4. **再抓第二件**。双臂回 pre、躯干回 body_photo，重新请求拍照。由刚才的辅助臂抓取。第二件 Y 超限时发 no 继续等候。抓到后保留原朝向，躯干回零、双臂同步到编号 16 行车位，完成后按已调姿首件选择放置站。
 5. **首件先放**。到站自动进入 place，躯干到 body_place_photo，请求新放置目标。按坑位和放置臂调整躯干，手臂到对应过渡点。目标取视觉 position1 加补偿（左臂 X −10 mm，其余为 0）。用 installation_xyzw 和夹持变换反算法兰姿态。修正角超过 10° 则停止，否则在接近目标上方 5 cm 途中修正，定姿直降，夹爪收至 0 mm，直线上退 5 cm 后回 pre。
 6. **处理余件**。首件放完后，第二件正面直接调姿，背面先交接再调姿。确认下一站到达后重新拍照并放置。全部放完回 body_home 和双臂 home，坑位未满则返回 S6，8 坑用完停止。
 7. **视觉报空**。抓取拍照返回四字段全 no 时，仍持件就先放完，坑位允许时回 S6 复拍确认。空手收到全 no 才执行 end。此消息与程序过滤目标时向视觉发出的单个 no 分开处理。
@@ -155,7 +155,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
    - Y<-5 cm：向waitingforphoto发送非retained纯文本no；不运动、不收尾，保留首件并继续等待合法MQTT。
    - -5≤Y≤10 cm：保持躯干前五轴当前角度，将 J6 送到 -0.5 rad。
    - Y>10 cm：不转 J6，左臂直接进入抓取步骤。
-5. 按第一节的 X、Z 规则移动腰部，再抓取第二件并退回 position1。等待完成后将躯干 J4 从当前反馈角增加 0.25 rad，再等待完成后双臂同步到 pre；若本次转过 J6、平移过腰部 X 或下降过腰部 Z，再恢复 body_photo。随后躯干六轴回零，双臂同步到 home，夹爪保持当前开度，最后在 /scene/status 发布 state=scrap_success、completed_grasps=2。
+5. 按第一节的 X、Z 规则移动腰部，再抓取第二件并退回 position1。等待完成后将躯干 J4 从当前反馈角增加 0.25 rad，再等待完成后双臂同步到 pre；若本次转过 J6、平移过腰部 X 或下降过腰部 Z，再恢复 body_photo。随后躯干六轴回零，双臂同步到 grasp_success_cat_move_Arms_posture（编号 16），收到完成反馈才请求小车前往放置站，夹爪保持当前开度，最后在 /scene/status 发布 state=scrap_success、completed_grasps=2。
 
 三、第一条目标为“无遮挡背面”
 1. 首件退回 position1、J4 抬升、抓取臂回 pre、躯干回 body_photo。
@@ -165,11 +165,11 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
    - 第一次右臂抓取：右臂到 right_post_grasp_joints，左臂到 left_handover_joints；左臂沿 body_base -Y 靠近 6.3 cm。左夹爪张开到 27 mm 或满足电流限制保持条件后，右夹爪闭合到 0 mm；左臂退回交接预备关节角。第一件转到左臂。
 3. 双臂回 pre。原抓取臂外夹固定工件，接收臂松开内撑、旋转 J5 并重夹。双臂回 pre、躯干回 body_photo，发送 grasp。第二件由原抓取臂抓取。
 4. 第二次转腰按第二节，Y 超范围发 no 继续等待。
-5. 按第一节的 X、Z 规则移动腰部，再抓取第二件并退回 position1。等待完成后将躯干 J4 从当前反馈角增加 0.25 rad，再等待完成后双臂同步到 pre；若本次转过 J6、平移过腰部 X 或下降过腰部 Z，再恢复 body_photo。随后躯干六轴回零，双臂同步到 home，夹爪保持当前开度，最后在 /scene/status 发布 state=scrap_success、completed_grasps=2。
+5. 按第一节的 X、Z 规则移动腰部，再抓取第二件并退回 position1。等待完成后将躯干 J4 从当前反馈角增加 0.25 rad，再等待完成后双臂同步到 pre；若本次转过 J6、平移过腰部 X 或下降过腰部 Z，再恢复 body_photo。随后躯干六轴回零，双臂同步到 grasp_success_cat_move_Arms_posture（编号 16），收到完成反馈才请求小车前往放置站，夹爪保持当前开度，最后在 /scene/status 发布 state=scrap_success、completed_grasps=2。
 
 四、运行与异常
-交接关节角在 scene.launch.py 中配置，单位为弧度。第二次小角度转腰沿用 `body_j6_y_min_m` 和 `body_j6_y_max_m` 作为外边界，内部 ±5 cm 分界不变。J6 小角度幅值由 `body_j6_small_turn_rad` 配置（默认 0.5 rad），是绝对关节角目标，左臂取负、右臂取正；第一次和第二次的小角度分支都只改 J6，保留其他五轴的最新反馈角。第二件Y超范围发送no继续等待；背面首件在交接前过滤，持件与计数不变。每段运动都等待控制节点的完成反馈；双臂 pre、home 同步执行，交接及夹爪动作按顺序执行。控制拒绝、故障、反馈无效或超时会停止后续步骤，并在 /scene/status 发布 state=failed 及 reason。流程未全部完成时 state=running；两次抓取及收尾完成后发布 scrap_success；实际完成件数由 completed_grasps 区分。夹爪电流限制保持只表示达到程序继续条件，不保证工件已经夹牢。
-`/scene/status` 默认以 2 Hz 持续发布，也在状态变化时立即发布；`workpieces.left/right` 为 `front`、`back` 或 `null`。最终回 home 不闭合夹爪、不清除工件记录，因此后续 `/scene/start place` 可继续使用这些记录。具体运动步骤写在 scene 节点日志，状态话题不发布步骤字段。
+交接关节角在 scene.launch.py 中配置，单位为弧度。第二次小角度转腰沿用 `body_j6_y_min_m` 和 `body_j6_y_max_m` 作为外边界，内部 ±5 cm 分界不变。J6 小角度幅值由 `body_j6_small_turn_rad` 配置（默认 0.5 rad），是绝对关节角目标，左臂取负、右臂取正；第一次和第二次的小角度分支都只改 J6，保留其他五轴的最新反馈角。第二件Y超范围发送no继续等待；背面首件在交接前过滤，持件与计数不变。每段运动都等待控制节点的完成反馈；双臂 pre、行车位和 home 均同步执行，交接及夹爪动作按顺序执行。控制拒绝、故障、反馈无效或超时会停止后续步骤，并在 /scene/status 发布 state=failed 及 reason。流程未全部完成时 state=running；两次抓取及收尾完成后发布 scrap_success；实际完成件数由 completed_grasps 区分。夹爪电流限制保持只表示达到程序继续条件，不保证工件已经夹牢。
+`/scene/status` 默认以 2 Hz 持续发布，也在状态变化时立即发布；`workpieces.left/right` 为 `front`、`back` 或 `null`。抓取收尾不闭合夹爪、不清除工件记录，因此后续 `/scene/start place` 可继续使用这些记录。具体运动步骤写在 scene 节点日志，状态话题不发布步骤字段。
 
 五、放置流程（`/scene/start` 的 `place` 命令）
 1. 默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。 坑位 1～8，进程重启从 1 开始。
@@ -191,7 +191,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
 
 小车 HTTP 联动（以《小车与机械臂HTTP接口协议_v1.0.pdf》为准）：
 - 默认服务 `http://6.6.7.6:8092`，参数 `car_http_base_url`、`car_http_timeout_s`（默认 20 秒）。不再发布 `/scene/carPosition`，不再使用 `/parking_completed` 或 ROS 停车位的 1 Hz 重发。
-- 抓取成功收尾（含第二件跳过）后，立即按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
+- 两件成功时躯干回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），跳过第二件时仍到 home。收到双臂完成反馈后，按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
 - accepted 后每 0.5 秒 GET /status?requestId=...；小车行驶/对位/暂停及通信异常期间，scene 阻止后续机械臂动作。只有匹配当前 requestId 和 station 的 arrived 才能继续。抓取后行车期间收到 /scene/start place 时记住该请求，等 arrived 后才启动放置动作；自动循环中无需发送 place，到站后自动启动放置；单独手动grasp流程仍可发送place。
 - 每件调姿完成后先确认 HTTP arrived，再到 body_place_photo、发送 MQTT waitingforphoto=place。
 - 坑位 1/5、2/6、3/7、4/8：右臂站点 S1、S2、S3、S4；左臂 S2、S3、S4、S5。新站点用新 requestId；同站点保留原请求并重新查询 /status，不重复发 /goto。例如双手正面放 1/2 号坑都在 S2，小车不换站。

@@ -283,7 +283,7 @@ flowchart TD
     subgraph GRASP_FINISH["⑨ 抓取收尾与首个放置站预请求"]
         direction TB
         FINAL_BODY["躯干六轴到 body_home，等待完成<br/>保持现有夹爪开度与工件记录"]
-        FINAL_ARMS["双臂同步到 home，等待完成<br/>收尾不再向夹爪发 0 mm"]
+        FINAL_ARMS["两件成功：双臂同步到 grasp_success_cat_move_Arms_posture（16）<br/>跳过第二件：双臂同步到 home<br/>等待双臂完成，保持夹爪开度"]
         FIRST_PLACE_STATION["按下一坑位与持有臂计算首个放置站<br/>优先已调姿工件<br/>只有 back 时按空手接收臂预告站点<br/>立即发起 HTTP 行车，不等待 place 命令"]
         GRASP_RESULT{"第二件是否已跳过？"}
         DONE_TWO(["/scene/status：state=scrap_success<br/>completed_grasps=2<br/>左右工件记录继续保留"])

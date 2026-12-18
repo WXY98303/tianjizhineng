@@ -2002,7 +2002,7 @@ def test_front_right_grasp_returns_both_arms_pre_then_body_and_home(monkeypatch,
 
 
 @pytest.mark.parametrize('second_label', ['无遮挡正面', '无遮挡背面'])
-def test_second_front_grasp_queues_body_home_and_both_gripper_closes(monkeypatch, second_label):
+def test_second_grasp_queues_body_zero_and_dual_carry(monkeypatch, second_label):
     VisionTargets = import_scene_node(monkeypatch)
     reports = []
     scene = SimpleNamespace(
@@ -2028,7 +2028,7 @@ def test_second_front_grasp_queues_body_home_and_both_gripper_closes(monkeypatch
     assert response.success and scene.front_grasp_arms == ['right', 'left']
     assert [step[0] for step in scene.post_grasp_targets] == [
         'left_retreat', 'body_j4_clearance', 'left_grasp_pre', 'right_grasp_pre', 'body_zero',
-        'left_home', 'right_home', ]
+        'left_carry', 'right_carry']
 
 
 @pytest.mark.parametrize('used_turn,used_shift', [(True, False), (False, True), (False, False)])
@@ -2489,20 +2489,22 @@ def test_second_turn_reads_fresh_body_feedback_not_arm_feedback(monkeypatch):
     (['left', 'right'], False, 'post_grasp_completed', 2),
     (['left'], True, 'post_grasp_skipped_completed', 1),
 ])
-def test_final_home_finishes_without_closing_grippers(monkeypatch, completed, skipped, event, count):
+def test_final_posture_finishes_without_closing_grippers(monkeypatch, completed, skipped, event, count):
     VisionTargets = import_scene_node(monkeypatch)
     reports = []
     scene = SimpleNamespace(
         state='waiting', control_state='running', waiting_task_id='home-task',
         last_task_id=None, post_grasp_dual_pending=True,
-        post_grasp_targets=[('left_home', 'joints', (), None),
-                            ('right_home', 'joints', (), None)],
+        post_grasp_targets=[('left_carry', 'joints', (), None),
+                            ('right_carry', 'joints', (), None)],
         attached_workpiece=('right', 0.),
         workpiece_faces={'left': 'front', 'right': 'back'},
         place_slot=1, car_navigation=FakeCarNavigation(),
         front_grasp_arms=completed, second_grasp_skipped=skipped,
         report=lambda state, **details: reports.append((state, details)),
     )
+    if skipped:
+        scene.post_grasp_targets = [('left_home', 'joints', (), None), ('right_home', 'joints', (), None)]
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'home-task'})))
     assert scene.car_position_target == 2
@@ -2521,8 +2523,8 @@ def test_status_keeps_workpiece_faces_after_auto_finish_and_later_arm_feedback(m
     scene = SimpleNamespace(
         state='waiting', control_state='running', waiting_task_id='home-task',
         last_task_id=None, post_grasp_dual_pending=True,
-        post_grasp_targets=[('left_home', 'joints', (), None),
-                            ('right_home', 'joints', (), None)],
+        post_grasp_targets=[('left_carry', 'joints', (), None),
+                            ('right_carry', 'joints', (), None)],
         attached_workpiece=('right', 0.),
         workpiece_faces={'left': 'front', 'right': 'back'},
         place_slot=1, car_navigation=FakeCarNavigation(),
@@ -3355,3 +3357,42 @@ def test_partial_no_does_not_complete_grasp(monkeypatch):
     scene = SimpleNamespace()
     VisionTargets.on_message(scene,None,None,SimpleNamespace(retain=False,payload=payload))
     assert not hasattr(scene,'queue')
+
+
+@pytest.mark.parametrize('result', ['completed', 'rejected', 'stopped', 'fault', 'missing'])
+def test_two_grasps_require_carry_completion_before_navigation(monkeypatch, result):
+    from pathlib import Path
+    from scene.arm_positions import load_arm_positions
+    cls = import_scene_node(monkeypatch)
+    presets = load_arm_positions(Path(__file__).parents[1] / 'config/arm_positions_1216.json')
+    assert presets[16] == 'grasp_success_cat_move_Arms_posture'
+    if result == 'missing':
+        del presets[presets[16], 'right']
+    sent = []
+    scene = SimpleNamespace(
+        arm_positions=presets, front_grasp_arms=['left', 'right'], second_grasp_skipped=False,
+        workpiece_faces={'left': 'front', 'right': 'back'}, place_slot=1,
+        car_navigation=FakeCarNavigation(), state='next', last_task_id='body',
+        dual_joint_publisher=SimpleNamespace(get_subscription_count=lambda: 1, publish=sent.append),
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: None)),
+        report=Mock())
+    targets = cls.final_cleanup_targets(scene, two_grasps=True)
+    assert targets[0] == ('body_zero', 'body_joints', (0.,)*6, None)
+    assert cls.final_cleanup_targets(scene)[1][2] == presets['home', 'left']
+    scene.post_grasp_targets = targets[1:]
+    ok = cls.send_post_grasp_next(scene)
+    scene.car_navigation.on_start.assert_not_called()
+    if result == 'missing':
+        assert not ok and not sent and scene.state == 'fault'
+        return
+    assert ok and len(sent) == 1
+    assert sent[0].position == [1.3, 1.57, -1.57, 0., 0., 0., -.5,
+                                -1.3, 1.57, 1.57, 0., 0., 0., .5]
+    for state, task in [('running', 'carry'), ('completed', 'body'), (result, 'carry')]:
+        scene.car_navigation.on_start.assert_not_called()
+        cls.on_control_status(scene, SimpleNamespace(data=json.dumps(dict(state=state, task_id=task))))
+    if result == 'completed':
+        scene.car_navigation.on_start.assert_called_once()
+        assert scene.state == 'car_wait'
+    else:
+        scene.car_navigation.on_start.assert_not_called()

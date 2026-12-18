@@ -215,7 +215,7 @@ ros2 topic pub --once /gento_control/body/preview_pose geometry_msgs/msg/PoseSta
 
 预设位置来自 `ros2_ws/src/scene/config/arm_positions_1216.json`。`data: 3` 向躯干发送六轴绝对关节角 `[0, 0, 0, 0, 0, 0]`，不是末端 XYZ 回零。`data: 2` 把 `body_photo` 的配置位姿发到 `/gento_control/body/target_pose`，执行末端直线轨迹；若当前 J6 偏离 0 超过 0.01 rad，先依据最新反馈将 J4 增加 0.15 rad，并等待完成。自动抓取中的 `body_photo_restore` 同样把 `body_photo` 的配置位姿发到 `/gento_control/body/target_pose`，执行末端直线轨迹。修改配置后重启 scene；随真机启动时可用 `arm_positions_file:=绝对路径` 覆盖配置。
 
-当前编号：`0=init`、`1=pre`、`2=body_photo`、`3=body_home`、`6=row1_body_place_left`、`7=row1_body_place_right`、`8=row2_body_place_left`、`9=row2_body_place_right`、`10=body_place_photo`、`11=home`。`4`、`5` 是单臂关节目标，`6`～`10` 是躯干点到点位姿目标，`11` 是双臂 `home` 关节目标。单臂预设只控制对应手臂。修改配置后需重启 scene。
+当前编号：`0=init`、`1=pre`、`2=body_photo`、`3=body_home`、`6=row1_body_place_left`、`7=row1_body_place_right`、`8=row2_body_place_left`、`9=row2_body_place_right`、`10=body_place_photo`、`11=home`、`16=grasp_success_cat_move_Arms_posture`。`4`、`5` 是单臂关节目标，`6`～`10` 是躯干点到点位姿目标，`11` 是双臂 `home` 关节目标。单臂预设只控制对应手臂。修改配置后需重启 scene。
 
 放置入口为 /scene/start 的 place 命令。默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。 到站后躯干到 body_place_photo，waitingforphoto 发 place，等待 vs/workpiece/place_pose 非 retained 目标。放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。 控制拒绝或反馈异常时停止。
 
@@ -316,7 +316,7 @@ ros2 topic pub --once /scene/body_move std_msgs/msg/Int8 '{data: 2}'
 
 小车 HTTP 联动（以《小车与机械臂HTTP接口协议_v1.0.pdf》为准）：
 - 默认服务 `http://6.6.7.6:8092`，参数 `car_http_base_url`、`car_http_timeout_s`（默认 20 秒）。不再发布 `/scene/carPosition`，不再使用 `/parking_completed` 或 ROS 停车位的 1 Hz 重发。
-- 抓取成功收尾（含第二件跳过）后，立即按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
+- 两件成功时躯干回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），跳过第二件时仍到 home。收到双臂完成反馈后，按下一坑位和持有臂选择 S1～S5 站点，无需先发 place。先 GET /ready，确认 ready=true 且 stations 支持目标站点，再 POST /goto，JSON 为 `{requestId, station, armSafe:true}`。按用户确认，当前步骤完成、停止后的姿态直接作为 armSafe，不额外回行车预设。
 - accepted 后每 0.5 秒 GET /status?requestId=...；小车行驶/对位/暂停及通信异常期间，scene 阻止后续机械臂动作。只有匹配当前 requestId 和 station 的 arrived 才能继续。抓取后行车期间收到 /scene/start place 时记住该请求，等 arrived 后才启动放置动作；自动循环中无需发送 place，到站后自动启动放置；单独手动grasp流程仍可发送place。
 - 调姿后的每一件先确认 HTTP arrived，再到 body_place_photo 并向 waitingforphoto 发送 place。
 - 坑位 1/5、2/6、3/7、4/8：右臂站点 S1、S2、S3、S4；左臂 S2、S3、S4、S5。新站点用新 requestId；同站点保留原请求并重新查询 /status，不重复发 /goto。例如双手正面放 1/2 号坑都在 S2，小车不换站。

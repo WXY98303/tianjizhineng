@@ -34,6 +34,9 @@ from .geometry import (_parse_payload, flange_target_from_tip, joint5_restore_wa
                        workpiece_pose_from_flange)
 
 
+CARRY_PRESET = 'grasp_success_cat_move_Arms_posture'
+
+
 class VisionTargets(Node):
     def __init__(self):
         super().__init__('scene_vision_targets')
@@ -521,11 +524,12 @@ class VisionTargets(Node):
         if side_publisher is not None:
             side_publisher.publish(output)
 
-    def final_cleanup_targets(self):
-        return [
-            ('body_zero', 'body_joints', (0.,) * 6, None),
-            ('left_home', 'joints', self.arm_positions['home', 'left'], None),
-            ('right_home', 'joints', self.arm_positions['home', 'right'], None),
+    def final_cleanup_targets(self, *, two_grasps=False):
+        preset = CARRY_PRESET if two_grasps else 'home'
+        step = 'carry' if two_grasps else 'home'
+        return [('body_zero', 'body_joints', (0.,) * 6, None)] + [
+            (f'{side}_{step}', 'joints', self.arm_positions.get((preset, side)), None)
+            for side in ('left', 'right')
         ]
 
     def attach_workpiece(self, _request, response):
@@ -622,7 +626,7 @@ class VisionTargets(Node):
                             *body_restore,
                         ]
                         if len(self.front_grasp_arms) == 2:
-                            self.post_grasp_targets.extend(VisionTargets.final_cleanup_targets(self))
+                            self.post_grasp_targets.extend(VisionTargets.final_cleanup_targets(self, two_grasps=True))
                     elif side == 'left':
                         self.back_first_arm = side
                         xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
@@ -891,7 +895,7 @@ class VisionTargets(Node):
             self.next_at = time.monotonic() + .2
 
     def finish_post_grasp(self):
-        """Finish after both home motions; retained gripper workpieces stay attached."""
+        """Finish after the final dual-arm motion; retained gripper workpieces stay attached."""
         self.state = 'idle'
         completed_two_grasps = len(self.front_grasp_arms) == 2
         skipped_second = getattr(self, 'second_grasp_skipped', False)
@@ -902,7 +906,7 @@ class VisionTargets(Node):
         elif skipped_second:
             self.report('post_grasp_skipped_completed', completed_grasps=1)
         else:
-            self.report('rejected', reason='Final home motions finished without a completed grasp')
+            self.report('rejected', reason='Final arm motions finished without a completed grasp')
 
     def capture_attachment(self, receiving):
         releasing = 'left' if receiving == 'right' else 'right'
@@ -982,7 +986,13 @@ class VisionTargets(Node):
             sides = [name.split('_', 1)[0] for name in names]
             if (set(sides) == {'left', 'right'} and
                     all(item[1] == 'joints' for item in pair) and
-                    all(name.endswith(('_grasp_pre', '_return_pre', '_home')) for name in names)):
+                    all(name.endswith(('_grasp_pre', '_return_pre', '_home', '_carry')) for name in names)):
+                if any(item[2] is None for item in pair):
+                    self.post_grasp_targets.clear()
+                    self.state = 'fault'
+                    preset = CARRY_PRESET if step.endswith('_carry') else 'home'
+                    self.report('rejected', reason=f'Missing dual-arm preset {preset}')
+                    return False
                 if self.dual_joint_publisher.get_subscription_count() == 0:
                     self.post_grasp_targets.clear()
                     self.state = 'idle'
@@ -2388,7 +2398,7 @@ class VisionTargets(Node):
                             self.state = 'idle'
                             self.report('empty_place_home_completed')
                             VisionTargets.start_place(self)
-                        elif step in ('left_home', 'right_home'):
+                        elif step in ('left_home', 'right_home', 'left_carry', 'right_carry'):
                             VisionTargets.finish_post_grasp(self)
                         elif getattr(self, 'back_second_payload', None) is not None:
                             self.front_grasp_arms = [self.attached_workpiece[0]]
@@ -2409,7 +2419,7 @@ class VisionTargets(Node):
                                 'right' if self.front_grasp_arms[0] == 'left' else 'left'))
                             VisionTargets.request_grasp_photo(self)
                         else:
-                            self.report('rejected', reason='Post-grasp steps ended before final home motions')
+                            self.report('rejected', reason='Post-grasp steps ended before final arm motions')
             elif state in ('rejected', 'fault', 'stopped'):
                 step = self.post_grasp_targets[0][0]
                 self.last_task_id = task_id
