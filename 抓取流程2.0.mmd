@@ -269,7 +269,7 @@ flowchart TD
         ALIGN_FACE -- "正面" --> ALIGN_FRONT["原抓取臂持件，另一臂辅助"] --> ALIGN_BODY
         ALIGN_FACE -- "背面" --> ALIGN_BACK["交接并回 pre，接收臂持件，原抓取臂辅助"] --> ALIGN_BODY
         ALIGN_BODY["确认辅助臂空闲"]
-        ALIGN_BODY --> ALIGN_CLAMP["持件臂到调角位，左持件先带件转 J5 并复核误差 ≤10°<br/>辅助臂到外夹位<br/>张开40mm，上升50mm，向0mm闭合并确认电流保持"]
+        ALIGN_BODY --> ALIGN_CLAMP["持件臂到调角位，持件臂先带件转 J5 并复核误差 ≤10°<br/>辅助臂到外夹位<br/>张开40mm，上升50mm，向0mm闭合并确认电流保持"]
         ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，仅转J5<br/>内撑20mm，重建附着关系"]
         ALIGN_ROTATE --> ALIGN_EXIT["辅助臂张开40mm、退回、收至0mm<br/>双臂回pre、躯干回body_photo<br/>由辅助臂抓第二件"]
         ALIGN_EXIT --> SECOND_WAIT_STATE --> PHOTO_REQUEST
@@ -339,7 +339,7 @@ flowchart TD
         PLACE_SELECT -- "无剩余工件" --> PLACE_FINAL --> PLACE_DONE
         PLACE_FACE -- "有 front" --> PLACE_SIDE
         PLACE_SIDE -- "是" --> PLACE_STATION
-        PLACE_SIDE -- "否" --> PLACE_ALIGN["回零，左持件先带件调姿，再外夹、J5调角、重夹并回pre"] --> PLACE_STATION
+        PLACE_SIDE -- "否" --> PLACE_ALIGN["回零，持件臂先带件调姿，再外夹、J5调角、重夹并回pre"] --> PLACE_STATION
         PLACE_FACE -- "只有 back" --> PLACE_BACK --> PLACE_SIDE
         PLACE_STATION --> PLACE_ORDER
         PLACE_ORDER -- "是" --> PLACE_PARK_FIRST --> PLACE_REQUEST

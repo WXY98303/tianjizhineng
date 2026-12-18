@@ -20,6 +20,7 @@ def params(name):
     return yaml.safe_load((CONFIG / name).read_text())['scene_vision_targets']['ros__parameters']
 
 
+RIGHT_ZERO = (.61884181, .24578350, .34210352, .66301619)
 LEFT_ZERO = (.04649147, -.69070628, .70557675, -.15140949)
 
 
@@ -95,14 +96,14 @@ def step(cls, n, sent, task, miss=False):
                 n.rotations[arm] = (1., 0., 0., 0.)
             if kind == 'align_owner':
                 n.joints[arm] = n.alignment.transition[arm]
-                n.rotations[arm] = LEFT_ZERO if arm == 'left' else yaw(0.)
+                n.rotations[arm] = LEFT_ZERO if arm == 'left' else RIGHT_ZERO
                 cls.on_gripper_state(n, arm, grip(5, .020))
-            if kind in ('align_j5', 'turn_left_j5'):
+            if kind in ('align_j5', 'turn_left_j5', 'turn_right_j5'):
                 goal = sent[-1][1].position
                 assert goal[:4] == list(n.joints[arm][:4])
                 assert goal[5:] == [0., 0.]
                 n.joints[arm] = goal
-                n.rotations[arm] = quaternion_multiply(LEFT_ZERO, yaw(goal[4])) if arm == 'left' else yaw(goal[4])
+                n.rotations[arm] = quaternion_multiply(LEFT_ZERO if arm == 'left' else RIGHT_ZERO, yaw(goal[4]))
             if kind == 'arm_preset':
                 relative = n.workpiece_attachments[arm][1]
                 n.rotations[arm] = quaternion_multiply(n.alignment.installation, inverse(relative[1]))
@@ -362,12 +363,13 @@ def test_left_turn_recorded_grasp_and_regrasp(monkeypatch):
 
 def test_left_turn_full_orientation_tolerance(monkeypatch):
     _, n, _, _ = mock_scene(monkeypatch, 'left', 'front')
+    n.alignment.owner = 'left'
     def tilted(angle):
         half = math.radians(angle)/2
-        return quaternion_multiply(n.alignment.left_target, (math.sin(half), 0., 0., math.cos(half)))
-    n.alignment.check_left_orientation(n, tuple(-v for v in tilted(10.)))
+        return quaternion_multiply(n.alignment.targets['left'], (math.sin(half), 0., 0., math.cos(half)))
+    n.alignment.check_orientation(n, tuple(-v for v in tilted(10.)))
     with pytest.raises(ValueError, match='orientation error'):
-        n.alignment.check_left_orientation(n, tilted(10.001))
+        n.alignment.check_orientation(n, tilted(10.001))
 
 
 def test_left_unreachable_tilt_rejected_before_helper(monkeypatch):
@@ -382,17 +384,18 @@ def test_left_unreachable_tilt_rejected_before_helper(monkeypatch):
                    for event, d in reports if event == 'place_step_sent')
 
 
-def test_left_turn_lost_grip_stops(monkeypatch):
-    cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'turn_left_j5')
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_owner_turn_lost_grip_stops(monkeypatch, side):
+    cls, n, sent, reports = pending_alignment(monkeypatch, side, f'turn_{side}_j5')
     stops = []
     n.alignment_stop = NS(publish=stops.append)
-    cls.on_gripper_state(n, 'left', grip(5, 0.))
+    cls.on_gripper_state(n, side, grip(5, 0.))
     assert n.state == 'fault' and len(stops) == 1 and not n.place_actions
 
 
 def test_left_already_at_target_skips_turn(monkeypatch):
     cls, n, sent, reports = mock_scene(monkeypatch, 'left', 'front')
-    relative = quaternion_multiply(inverse(LEFT_ZERO), n.alignment.left_target)
+    relative = quaternion_multiply(inverse(LEFT_ZERO), n.alignment.targets['left'])
     n.workpiece_attachments['left'] = (-150., ((0., 0., .2), relative))
     for task in range(15):
         step(cls, n, sent, task)
@@ -456,3 +459,23 @@ def test_clamp_target_must_be_below_opening():
     values['holder_clamp_m'] = values['holder_open_m']
     with pytest.raises(ValueError, match='holder_clamp_m'):
         Alignment(NS(declare_parameter=lambda key, default: NS(value=values[key])), list)
+
+
+def test_right_first_round_local_z_turn_before_left_clamp(monkeypatch):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'right', 'front')
+    q = (-5.90272298e-7, -4.79601102e-6, -.9914446203, .13052802315)
+    n.workpiece_attachments['right'] = (165., ((-.000001653, .000003606, .199998716), q))
+    for task in range(45):
+        step(cls, n, sent, task)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target'
+    turn, = [d for event, d in reports if event == 'right_workpiece_turn_planned']
+    assert math.degrees(turn['target_rad']) == pytest.approx(45., abs=.01)
+    checks = [d for event, d in reports if event == 'right_alignment_check']
+    assert len(checks) >= 2 and all(d['error_deg'] < .01 for d in checks)
+    steps = [(d['step'], d['arm']) for event, d in reports
+             if event in ('place_step_sent', 'gripper_sent')]
+    order = [('turn_right_j5', 'right'), ('align_helper', 'left'), ('holder_clamp', 'left'),
+             ('owner_release', 'right'), ('align_j5', 'right'), ('owner_regrasp', 'right')]
+    assert list(map(steps.index, order)) == sorted(map(steps.index, order))

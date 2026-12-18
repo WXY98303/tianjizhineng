@@ -709,12 +709,12 @@ class VisionTargets(Node):
                 # A late callback must not erase a timeout between timer ticks.
                 if monitoring:
                     alignment.check_support(self)
-                turning = self.place_active and side == 'left' and self.place_step == ('turn_left_j5', 'left')
+                turning = self.place_active and side == alignment.owner and self.place_step == alignment.turn_step
                 if turning:
-                    alignment.check_left_grip()
+                    alignment.check_owner_grip()
                 alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
                 if turning:
-                    alignment.check_left_grip()
+                    alignment.check_owner_grip()
                 if monitoring:
                     alignment.check_support(self)
             except ValueError as exc:
@@ -1438,7 +1438,7 @@ class VisionTargets(Node):
         return True
 
     def fail_alignment(self, reason):
-        if self.state in ('waiting', 'reconnect_waiting') and self.place_step in (('align_j5', self.alignment.owner), ('turn_left_j5', 'left')):
+        if self.state in ('waiting', 'reconnect_waiting') and self.place_step in (('align_j5', self.alignment.owner), self.alignment.turn_step):
             self.alignment_stop.publish(Empty())
         self.alignment.command = None
         self.place_actions.clear()
@@ -1661,8 +1661,8 @@ class VisionTargets(Node):
                         VisionTargets.handle_start(self, SimpleNamespace(data='start'))
             return
         kind, detail = self.place_actions[0]
-        if kind == 'plan_left_turn':
-            self.alignment.plan_left_turn(self)
+        if kind in ('plan_left_turn', 'plan_right_turn'):
+            self.alignment.plan_owner_turn(self)
             self.place_actions.pop(0)
             kind, detail = self.place_actions[0]
         if kind == 'parking':
@@ -1696,7 +1696,7 @@ class VisionTargets(Node):
             publisher = self.body_joint_publisher
         elif kind in ('dual_home', 'dual_pre', 'dual_carry'):
             publisher = self.dual_joint_publisher
-        elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5'):
+        elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5', 'turn_right_j5'):
             publisher = self.joint_publishers[detail]
         elif kind in ('arm_preset', 'pre', 'handover_source',
                       'handover_receiver', 'handover_retreat'):
@@ -1781,7 +1781,7 @@ class VisionTargets(Node):
                     raise ValueError(f'Missing dual-arm preset {preset}')
                 command.position = [*self.arm_positions[preset, 'left'],
                                     *self.arm_positions[preset, 'right']]
-            elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5'):
+            elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5', 'turn_right_j5'):
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
                 command.position = list(self.alignment.joint_target(self, kind, detail))
             elif kind == 'arm_preset':
@@ -2616,9 +2616,9 @@ class VisionTargets(Node):
 
     def tick(self):
         alignment = getattr(self, 'alignment', None)
-        if alignment and self.place_active and self.place_step == ('turn_left_j5', 'left'):
+        if alignment and self.place_active and self.place_step == alignment.turn_step:
             try:
-                alignment.check_left_grip()
+                alignment.check_owner_grip()
             except ValueError as exc:
                 VisionTargets.fail_alignment(self, str(exc))
                 return
@@ -2668,7 +2668,7 @@ class VisionTargets(Node):
             return
         if self.state == 'waiting':
             if time.monotonic() - self.sent_at > 120.:
-                if alignment and self.place_step in (('align_j5', alignment.owner), ('turn_left_j5', 'left')):
+                if alignment and self.place_step in (('align_j5', alignment.owner), alignment.turn_step):
                     VisionTargets.fail_alignment(self, 'J5 alignment timed out')
                     return
                 # Do not accept a new target while execution may still be in progress.
