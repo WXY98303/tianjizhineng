@@ -698,13 +698,17 @@ class VisionTargets(Node):
             age_ns = self.get_clock().now().nanoseconds - stamp_ns
             if not 0 <= age_ns <= self.max_arm_pose_age_ns:
                 return
-            alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
-            if self.place_active and alignment.support_id is not None and side != alignment.owner:
-                try:
-                    alignment.check_support()
-                except ValueError as exc:
-                    VisionTargets.fail_alignment(self, str(exc))
-                    return
+            monitoring = self.place_active and alignment.support_id is not None and side != alignment.owner
+            try:
+                # A late callback must not erase a timeout between timer ticks.
+                if monitoring:
+                    alignment.check_support(self)
+                alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+                if monitoring:
+                    alignment.check_support(self)
+            except ValueError as exc:
+                VisionTargets.fail_alignment(self, str(exc))
+                return
         if side in getattr(self, 'parallel_gripper_pending', {}):
             sent_at = self.parallel_gripper_pending[side]
             if time.monotonic() - sent_at < .1:
@@ -2590,7 +2594,7 @@ class VisionTargets(Node):
         alignment = getattr(self, 'alignment', None)
         if alignment and self.place_active and alignment.support_id is not None:
             try:
-                alignment.check_support()
+                alignment.check_support(self)
             except ValueError as exc:
                 VisionTargets.fail_alignment(self, str(exc))
                 return

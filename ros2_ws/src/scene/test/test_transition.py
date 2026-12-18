@@ -218,3 +218,74 @@ def test_holder_presets_within_tianji_joint_limits():
         assert len(joints) == len(limits)
         for angle, (low, high) in zip(joints, limits):
             assert low <= math.degrees(angle) <= high
+
+
+def pending_alignment(monkeypatch, owner, kind):
+    cls, n, sent, reports = mock_scene(monkeypatch, owner, 'front')
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.place_step == (kind, owner):
+            return cls, n, sent, reports
+    pytest.fail(f'Failed to reach {kind}')
+
+
+@pytest.mark.parametrize('owner', ['left', 'right'])
+@pytest.mark.parametrize('kind', ['owner_release', 'owner_regrasp'])
+def test_serial_gap_blocks_progress_until_fresh_hold(monkeypatch, owner, kind):
+    cls, n, sent, reports = pending_alignment(monkeypatch, owner, kind)
+    helper = other(owner)
+    stamp, hold = n.alignment.states[helper]
+    n.alignment.states[helper] = (stamp - .65, hold)
+    count = len(sent)
+    cls.tick(n)
+    arm, target, _, when = n.gripper_pending
+    n.gripper_pending = (arm, target, kind, when - .2)
+    done = grip(n.alignment.command + 1, target)
+    cls.on_gripper_state(n, owner, done)
+    assert n.state == 'gripper_waiting' and n.alignment.waiting_for_support
+    assert len(sent) == count
+    cls.on_gripper_state(n, helper, hold)
+    assert not n.alignment.waiting_for_support
+    cls.on_gripper_state(n, owner, done)
+    assert n.state == 'next' and n.gripper_pending is None
+
+
+@pytest.mark.parametrize('failure', ['timeout', 'disabled', 'error', 'lost', 'changed'])
+def test_support_fault_during_release(monkeypatch, failure):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'owner_release')
+    stamp, hold = n.alignment.states['right']
+    n.alignment.states['right'] = (stamp - .65, hold)
+    cls.tick(n)
+    assert n.state == 'gripper_waiting'
+    if failure == 'timeout':
+        n.alignment.states['right'] = (stamp - 1.1, hold)
+        cls.tick(n)
+    else:
+        if failure == 'disabled':
+            hold.enabled = False
+        if failure == 'error':
+            hold.error_code = 4
+        if failure == 'lost':
+            hold.holding_position = False
+        if failure == 'changed':
+            hold.command_id += 1
+        cls.on_gripper_state(n, 'right', hold)
+    assert n.state == 'fault' and not n.place_actions
+
+
+def test_stale_support_stops_j5_without_grace(monkeypatch):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'align_j5')
+    stops = []
+    n.alignment_stop = NS(publish=stops.append)
+    stamp, hold = n.alignment.states['right']
+    n.alignment.states['right'] = (stamp - .55, hold)
+    cls.tick(n)
+    assert n.state == 'fault' and len(stops) == 1
+
+
+def test_late_hold_cannot_overwrite_timeout_between_ticks(monkeypatch):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'right', 'owner_release')
+    stamp, hold = n.alignment.states['left']
+    n.alignment.states['left'] = (stamp - 1.01, hold)
+    cls.on_gripper_state(n, 'left', hold)
+    assert n.state == 'fault' and not n.place_actions

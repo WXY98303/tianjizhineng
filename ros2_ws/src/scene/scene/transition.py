@@ -91,6 +91,7 @@ class Alignment:
         self.owner = None
         self.support_id = None
         self.states = {}
+        self.waiting_for_support = False
         self.command = None
 
     def begin(self, node, source, first):
@@ -102,6 +103,7 @@ class Alignment:
         self.ready.clear()
         self.fixed_pose = None
         self.support_id = None
+        self.waiting_for_support = False
         node.place_mode = 'align_first' if first else 'align_remaining'
         node.place_active = True
         node.place_actions = handover_steps(source) if back else [('body_joints', 'body_home')]
@@ -115,11 +117,21 @@ class Alignment:
         node.next_at = time.monotonic() + .2
         node.report('alignment_started', arm=self.owner, helper=helper, first=first, back=back)
 
-    def feedback(self, side):
+    def feedback(self, side, *, allow_wait=False):
         stamp, state = self.states.get(side, (0., None))
-        if (state is None or time.monotonic() - stamp > .5 or not state.valid
-                or state.error_code or not state.enabled or not math.isfinite(state.position_m)):
-            raise ValueError(f'Missing or invalid {side} gripper feedback for alignment')
+        if state is None:
+            raise ValueError(f'Missing {side} gripper feedback for alignment')
+        age = time.monotonic() - stamp
+        if not state.valid or state.error_code or not state.enabled or not math.isfinite(state.position_m):
+            raise ValueError(f'Invalid {side} gripper feedback for alignment: valid={state.valid} '
+                             f'enabled={state.enabled} error_code={state.error_code} '
+                             f'position_m={state.position_m} command_id={state.command_id}')
+        if age > .5:
+            # A shared RS485 MOVE includes an extra read. Never advance on an old sample.
+            if allow_wait and age < 1.0:
+                return None
+            raise ValueError(f'Stale {side} gripper feedback for alignment: age={age:.3f}s '
+                             f'command_id={state.command_id}')
         return state
 
     def supporting(self, state):
@@ -127,11 +139,29 @@ class Alignment:
                 and abs(state.position_m - state.target_position_m) <= .002
                 and self.min_contact < state.position_m < self.opening - .002)
 
-    def check_support(self):
-        if self.support_id is not None:
-            state = self.feedback(other(self.owner))
-            if state.command_id != self.support_id or not self.supporting(state):
-                raise ValueError('External grip lost during workpiece alignment')
+    def check_support(self, node=None):
+        if self.support_id is None:
+            return True
+        side = other(self.owner)
+        # Only an already-issued inner grip command may wait, never arm motion.
+        pending = node.gripper_pending if node is not None else None
+        can_wait = (pending and node.state == 'gripper_waiting' and pending[0] == self.owner
+                    and pending[2] in ('owner_release', 'owner_regrasp'))
+        state = self.feedback(side, allow_wait=can_wait)
+        if state is None:
+            if not self.waiting_for_support:
+                node.report('alignment_waiting_for_feedback', arm=side, step=pending[2],
+                            command_id=self.support_id)
+                self.waiting_for_support = True
+            return False
+        if state.command_id != self.support_id or not self.supporting(state):
+            raise ValueError(f'External grip lost during workpiece alignment: arm={side} '
+                             f'command_id={state.command_id} expected={self.support_id} '
+                             f'position_m={state.position_m} holding={state.holding_position}')
+        if self.waiting_for_support and node is not None:
+            node.report('alignment_feedback_restored', arm=side, command_id=self.support_id)
+            self.waiting_for_support = False
+        return True
 
     def plan(self, node):
         side = self.owner
@@ -205,7 +235,8 @@ class Alignment:
             return False
         if state.command_id != self.command + 1:
             raise ValueError(f'Unexpected {side} gripper command during {kind}')
-        self.check_support()
+        if not self.check_support(node):
+            return False
         if kind == 'holder_clamp':
             if self.supporting(state):
                 self.support_id = state.command_id
