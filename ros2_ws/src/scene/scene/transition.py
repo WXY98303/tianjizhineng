@@ -215,6 +215,9 @@ class Alignment:
             raise ValueError(f'Missing {self.owner} workpiece attachment')
         flange = flange_pose(node, self.owner)
         current = compose_pose(*flange, relative)[1]
+        # Right owner stays at the transition joints until the left clamp holds.
+        if self.owner == 'right':
+            return
         if angle_deg(quaternion_multiply(inverse(self.targets[self.owner]), current)) <= self.tolerances[self.owner]:
             return
         # F * Rz(delta) * F_W = target. Project the required rotation onto local Z.
@@ -251,7 +254,8 @@ class Alignment:
         self.waypoints = joint5_restore_waypoints(joints[4], math.degrees(joints[4] - self.goal))
         self.previous = joints[4]
         fixed = compose_pose(*flange_pose(node, side), relative)
-        self.check_orientation(node, fixed[1])
+        if side == 'left':
+            self.check_orientation(node, fixed[1])
         self.fixed_pose = fixed
         node.report('alignment_j5_planned', arm=side, target_rad=self.goal,
                     yaw_deg=self.yaw[side], residual_deg=error)
@@ -271,7 +275,9 @@ class Alignment:
             self.check_owner_grip()
             self.owner_joints(node)
             relative = node.workpiece_attachments[self.owner][1]
-            self.check_orientation(node, compose_pose(*flange_pose(node, self.owner), relative)[1])
+            current = compose_pose(*flange_pose(node, self.owner), relative)
+            if self.owner == 'left':
+                self.check_orientation(node, current[1])
             return self.holder[side]
         self.check_support()
         joints = node.current_arm_joints(side)

@@ -384,8 +384,8 @@ def test_left_unreachable_tilt_rejected_before_helper(monkeypatch):
                    for event, d in reports if event == 'place_step_sent')
 
 
-@pytest.mark.parametrize('side', ['left', 'right'])
-def test_owner_turn_lost_grip_stops(monkeypatch, side):
+def test_left_turn_lost_grip_stops(monkeypatch):
+    side = 'left'
     cls, n, sent, reports = pending_alignment(monkeypatch, side, f'turn_{side}_j5')
     stops = []
     n.alignment_stop = NS(publish=stops.append)
@@ -461,7 +461,7 @@ def test_clamp_target_must_be_below_opening():
         Alignment(NS(declare_parameter=lambda key, default: NS(value=values[key])), list)
 
 
-def test_right_first_round_local_z_turn_before_left_clamp(monkeypatch):
+def test_right_stays_at_transition_until_left_clamp(monkeypatch):
     cls, n, sent, reports = mock_scene(monkeypatch, 'right', 'front')
     q = (-5.90272298e-7, -4.79601102e-6, -.9914446203, .13052802315)
     n.workpiece_attachments['right'] = (165., ((-.000001653, .000003606, .199998716), q))
@@ -470,12 +470,24 @@ def test_right_first_round_local_z_turn_before_left_clamp(monkeypatch):
         if n.state == 'awaiting_second_target':
             break
     assert n.state == 'awaiting_second_target'
-    turn, = [d for event, d in reports if event == 'right_workpiece_turn_planned']
-    assert math.degrees(turn['target_rad']) == pytest.approx(45., abs=.01)
-    checks = [d for event, d in reports if event == 'right_alignment_check']
-    assert len(checks) >= 2 and all(d['error_deg'] < .01 for d in checks)
+    assert not any(event in ('right_workpiece_turn_planned', 'right_alignment_check')
+                   for event, _ in reports)
     steps = [(d['step'], d['arm']) for event, d in reports
              if event in ('place_step_sent', 'gripper_sent')]
-    order = [('turn_right_j5', 'right'), ('align_helper', 'left'), ('holder_clamp', 'left'),
+    assert ('turn_right_j5', 'right') not in steps
+    assert steps[steps.index(('align_owner', 'right')) + 1] == ('align_helper', 'left')
+    order = [('align_owner', 'right'), ('align_helper', 'left'), ('holder_clamp', 'left'),
              ('owner_release', 'right'), ('align_j5', 'right'), ('owner_regrasp', 'right')]
     assert list(map(steps.index, order)) == sorted(map(steps.index, order))
+
+
+def test_right_lost_grip_blocks_left_approach(monkeypatch):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'right', 'align_owner')
+    step(cls, n, sent, 39)
+    cls.on_gripper_state(n, 'right', grip(5, 0.))
+    for task in range(40, 44):
+        if n.state == 'fault':
+            break
+        step(cls, n, sent, task)
+    assert n.state == 'fault' and not n.place_actions
+    assert not any(d['step'] == 'align_helper' for event, d in reports if event == 'place_step_sent')

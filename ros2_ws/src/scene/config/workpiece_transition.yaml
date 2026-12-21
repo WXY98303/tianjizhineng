@@ -21,7 +21,7 @@ scene_vision_targets:
     # 左臂持件到调角位后、辅助外夹前的 body_base 工件姿态
     left_alignment_xyzw: [0.19254548, 0.66494535, -0.61125554, 0.38358908]
     left_alignment_tolerance_deg: 10.0
-    # 右臂带件外夹前目标，首轮估算姿态绕工件局部 Z 逆时针 45°
+    # 保留原右臂标定参数，当前右臂外夹前不转动、不按此目标复核
     right_alignment_xyzw: [0.09656760, 0.65882075, -0.40313842, 0.62778128]
     right_alignment_tolerance_deg: 10.0
     # body_base 工件安装姿态 xyzw
