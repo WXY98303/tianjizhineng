@@ -366,3 +366,5 @@ A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操�
 自动循环：发送一次 `/scene/start` 的 `start` 后，S6 的匹配 arrived 自动调用原有 grasp 入口（保留 grasp_require_s6_ready 配置及 /ready 检查）；抓取收尾后到放置站自动调用 place，全部工件放置并完成躯干/双臂回位后自动再次 start 返回 S6。无需重复手动 grasp/place/start，也不通过 shell 再发布命令。完整抓取消息 {label: no, position1: no, position2: no, orientation: no} 在有效拍照等待时：仍持件则保留/启用循环，放完剩余工件并回位后返回S6重新grasp拍照确认，合法目标继续原抓取流程；空手收到全no才关闭循环并执行end。普通越界/方位过滤发送的 no 不结束循环。坑位继续累计，沿用8坑容量限制，满位停止并记录auto_cycle_capacity_reached；错误/导航失败沿用停止或人工重试，不自动重试运动。单独手动grasp/place通常不启用循环；持件收到全no时会启用放完返回S6确认流程。空闲时接受end关闭循环。
 
 放置位置补偿：config/place.yaml新增place_left_offset_x/y/z_m、place_right_offset_x/y/z_m（实际为六个独立参数），单位米，当前左臂 X 为 -0.010 m，其余五项为 0，支持正负值并要求有限且在[-1,1]m内。按最终实际放置臂，在body_base下对视觉position1逐轴加偏移，再换算法兰目标；调姿开启时按 installation_xyzw 计算安装方向，悬停/下降/回退共用同一补偿目标，5cm高度差保持，不重复叠加。place_target_received记录raw_workpiece_position、position_offset_m及补偿后workpiece_position。scene.launch.py默认加载并校验该文件，可用place_config_file覆盖路径；修改后重启scene生效。
+
+内撑完成条件更新：优先接受电流保持，否则目标27 mm的位置到位也允许继续，须target_active、at_target为真且实际与反馈目标距指令目标均不超过2 mm。抓取、交接、重新内撑及内撑复核共用此规则；辅助外夹仍要求电流保持。

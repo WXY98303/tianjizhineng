@@ -827,7 +827,8 @@ class VisionTargets(Node):
             self.report('alignment_gripper_completed', arm=side, step=step,
                         command_id=message.command_id, position_m=message.position_m)
             return
-        if not (at_target or held_by_current_limit):
+        if not (held_by_current_limit or at_target or
+                (inner_grip and Alignment.inner_done(message, target))):
             return
         self.gripper_pending = None
         self.report('gripper_completed', arm=side, step=step,

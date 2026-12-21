@@ -609,14 +609,15 @@ def test_regrasp_only_accepts_current_hold(monkeypatch, opening):
     assert n.place_step == ('holder_release', 'right')
 
 
-def test_position_only_regrasp_keeps_external_support(monkeypatch):
+def test_position_only_regrasp_allows_external_release(monkeypatch):
     cls, n, sent, _ = pending_alignment(monkeypatch, 'left', 'owner_regrasp')
     arm, target, kind, when = n.gripper_pending
     n.gripper_pending = (arm, target, kind, when - .2)
     count = len(sent)
     cls.on_gripper_state(n, arm, grip(n.alignment.command + 1, target))
-    assert n.state == 'fault'
-    assert len(sent) == count
+    assert n.state == 'next'
+    step(cls, n, sent, 42)
+    assert n.place_step == ('holder_release', 'right')
 
 
 def interrupted_j5(monkeypatch):
