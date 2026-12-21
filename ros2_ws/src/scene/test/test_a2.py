@@ -112,7 +112,7 @@ def advance(VisionTargets, scene, task, current_hold=False):
     elif scene.state == 'gripper_waiting':
         side, target, step, stamp = scene.gripper_pending
         scene.gripper_pending = side, target, step, stamp - 1.
-        hold = current_hold and step.endswith('_a2_pick_close')
+        hold = step.endswith('_grasp') or (current_hold and step.endswith('_a2_pick_close'))
         actual = .020 if hold else target
         VisionTargets.on_gripper_state(scene, side, SimpleNamespace(
             valid=True, error_code=0, enabled=True, at_target=not hold,

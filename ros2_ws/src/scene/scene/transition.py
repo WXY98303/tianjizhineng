@@ -93,7 +93,6 @@ class Alignment:
         self.lift = number('holder_lift_m', .05, .001, .15)
         self.opening = number('holder_open_m', .040, .005, .098)
         self.clamp = number('holder_clamp_m', 0., 0., self.opening - .003)
-        self.min_contact = number('holder_min_contact_m', .002, .001, self.opening - .003)
         self.regrasp = number('regrasp_open_m', .020, .005, .098)
         self.limit = number('transition_j5_limit_deg', 170., 1., 170.)
         self.max_error = number('max_place_correction_deg', 10., .01, 30.)
@@ -161,11 +160,6 @@ class Alignment:
     def current_hold(state):
         return state.target_active and state.current_limit_reached and state.holding_position
 
-    def inner_contact(self, state):
-        return (self.current_hold(state)
-                and abs(state.position_m - state.target_position_m) <= .002
-                and self.min_contact < state.position_m < self.opening - .002)
-
     def check_support(self, node=None):
         if self.support_id is None:
             return True
@@ -203,9 +197,7 @@ class Alignment:
         state = self.feedback(self.owner)
         if self.turn_grip_id is not None and state.command_id != self.turn_grip_id:
             raise ValueError(f'{self.owner} gripper command changed during workpiece turn')
-        if not (state.target_active and self.min_contact < state.position_m <= self.regrasp + .002 and
-                (self.inner_contact(state) or (state.at_target and
-                 abs(state.position_m - state.target_position_m) <= .002))):
+        if not self.current_hold(state):
             raise ValueError(f'{self.owner} inner grip lost during workpiece turn')
 
     def check_orientation(self, node, orientation):
@@ -306,8 +298,7 @@ class Alignment:
         state = self.feedback(side)
         if kind == 'holder_release':
             owner_state = self.feedback(self.owner)
-            if not (owner_state.at_target and abs(owner_state.position_m - self.regrasp) <= .002
-                    or self.inner_contact(owner_state) and owner_state.position_m <= self.regrasp + .002):
+            if not self.current_hold(owner_state):
                 raise ValueError('Lost inner grip before external release')
         if kind == 'owner_release':
             if self.support_id is None:
@@ -342,11 +333,10 @@ class Alignment:
                 raise ValueError('External clamp did not establish current hold')
             return False
         if kind == 'owner_regrasp':
-            if not at_target:
-                if not state.current_limit_reached:
-                    return False
-                if not (self.inner_contact(state) and state.position_m <= self.regrasp + .002):
-                    raise ValueError('Invalid inner regrasp contact')
+            if not self.current_hold(state):
+                if state.at_target or state.current_limit_reached:
+                    raise ValueError('Inner regrasp did not establish current hold')
+                return False
             relative = relative_pose(*flange_pose(node, side), *self.fixed_pose)
             error = residual_deg(relative[1], self.yaw[side])
             if error > self.max_error:

@@ -100,7 +100,7 @@ def step(cls, n, sent, task, miss=False):
             if kind == 'align_owner':
                 n.joints[arm] = n.alignment.transition[arm]
                 n.rotations[arm] = LEFT_ZERO if arm == 'left' else RIGHT_ZERO
-                cls.on_gripper_state(n, arm, grip(5, .020))
+                cls.on_gripper_state(n, arm, grip(5, .026061, True))
             if kind in ('align_j5', 'turn_left_j5', 'turn_right_j5'):
                 goal = sent[-1][1].position
                 assert goal[:4] == list(n.joints[arm][:4])
@@ -124,7 +124,7 @@ def step(cls, n, sent, task, miss=False):
     elif n.state == 'gripper_waiting':
         arm, target, kind, stamp = n.gripper_pending
         n.gripper_pending = (arm, target, kind, stamp - 1.)
-        hold = kind == 'holder_clamp' and not miss
+        hold = (kind == 'holder_clamp' and not miss) or kind == 'owner_regrasp' or 'handover_grasp' in kind
         cls.on_gripper_state(n, arm, grip(n.alignment.states[arm][1].command_id + 1, .021 if hold else target, hold))
     elif n.state == 'parking_wait':
         n.car_navigation.allow_arrival = True
@@ -248,7 +248,7 @@ def test_serial_gap_blocks_progress_until_fresh_hold(monkeypatch, owner, kind):
     cls.tick(n)
     arm, target, _, when = n.gripper_pending
     n.gripper_pending = (arm, target, kind, when - .2)
-    done = grip(n.alignment.command + 1, target)
+    done = grip(n.alignment.command + 1, target, kind == 'owner_regrasp')
     cls.on_gripper_state(n, owner, done)
     assert n.state == 'gripper_waiting' and n.alignment.waiting_for_support
     assert len(sent) == count
@@ -551,7 +551,6 @@ def test_external_current_hold_ignores_opening(monkeypatch, owner, opening):
     hold.position_m = .0001
     cls.on_gripper_state(n, helper, hold)
     assert n.alignment.check_support(n)
-    assert not n.alignment.inner_contact(hold)
     hold.current_limit_reached = False
     cls.on_gripper_state(n, helper, hold)
     assert n.state == 'fault'
@@ -595,3 +594,26 @@ def test_photo2_right_drift_blocks_next_motion(monkeypatch, before_release):
             break
     assert n.state == 'fault'
     assert not any(d['step'] == blocked for e, d in reports if e in ('place_step_sent', 'gripper_sent'))
+
+
+@pytest.mark.parametrize('opening', [0., .026061, .050])
+def test_regrasp_only_accepts_current_hold(monkeypatch, opening):
+    cls, n, sent, _ = pending_alignment(monkeypatch, 'left', 'owner_regrasp')
+    arm, target, kind, when = n.gripper_pending
+    n.gripper_pending = (arm, target, kind, when - .2)
+    feedback = grip(n.alignment.command + 1, opening, True)
+    feedback.target_position_m = .020
+    cls.on_gripper_state(n, arm, feedback)
+    assert n.state == 'next'
+    step(cls, n, sent, 42)
+    assert n.place_step == ('holder_release', 'right')
+
+
+def test_position_only_regrasp_keeps_external_support(monkeypatch):
+    cls, n, sent, _ = pending_alignment(monkeypatch, 'left', 'owner_regrasp')
+    arm, target, kind, when = n.gripper_pending
+    n.gripper_pending = (arm, target, kind, when - .2)
+    count = len(sent)
+    cls.on_gripper_state(n, arm, grip(n.alignment.command + 1, target))
+    assert n.state == 'fault'
+    assert len(sent) == count

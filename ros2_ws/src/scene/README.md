@@ -8,7 +8,7 @@ config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_ph
 
 默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。
 
-躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 40 mm，沿 body_base Z 上升 50 mm，再向 0 mm 闭合。辅助外夹仅凭本次命令的电流保持状态确认接触，确认后才允许原夹爪收回。持续复核同一命令的保持状态，不比较外夹开度或位置偏差。仅到位未触发保持、保持丢失、反馈超时或故障时停止。遇阻也可能触发保持，不能据此确认实物夹牢。
+躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 40 mm，沿 body_base Z 上升 50 mm，再向 0 mm 闭合。内撑与辅助外夹均仅凭电流保持确认接触，不按开度或位置偏差判断，确认后才允许原夹爪收回。持续复核同一命令的保持状态，仅到位未触发保持、保持丢失、反馈超时或故障时停止。遇阻也可能触发保持，不能据此确认实物夹牢。
 
 躯干回 body_home 后，实际持件臂到调角位并保持内撑。按交接后的实际持件臂分流。左臂持件时按 left_alignment_xyzw 带件转 J5，每段不超过 90°，误差在 10° 内跳过转动，辅助臂接近前及解除内撑前均复核。右臂持件时，body_photo1 保持 right_workpiece_transition。body_photo2 到达该位后保持内撑，按 body_base 下的 right_alignment_xyzw 带件分段转 J5，每段最多 90°，误差 ≤10° 可跳过旋转。左臂到 left_pre_workpiece_holder 前和右爪解除内撑前均复核工件姿态，误差超过 10° 或无法达到时停止。左爪外夹保持且 J5 预检通过后，右爪才解除内撑，右臂再转 J5 并重新内撑。最终安装姿态仍由 installation_xyzw 指定。
 
@@ -16,7 +16,7 @@ config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_ph
 
 仅在解除内撑或重新内撑命令已发出、双臂静止等待夹爪时，外夹反馈年龄超过 0.5 秒会暂停推进，记录 alignment_waiting_for_feedback。必须收到同一命令的有效外夹保持反馈并确认内撑侧动作完成才能继续。外夹反馈年龄达到 1 秒、掉使能、故障或保持丢失即中止。下发动作前及 J5 运动中，夹爪反馈超时同为 1 秒。机械臂位姿反馈时效独立设置。
 
-原夹爪张开 20 mm 到位或满足电流保持条件后，用实际法兰反馈重建附着关系。辅助臂张开 40 mm，退回上升前的位姿，收回 0 mm，再双臂回 pre。调姿期间不增加抓取或坑位计数。
+原夹爪向 20 mm 张开并确认电流保持后，用实际法兰反馈重建附着关系。辅助臂张开 40 mm，退回上升前的位姿，收回 0 mm，再双臂回 pre。调姿期间不增加抓取或坑位计数。
 
 首次使用需实测外夹接触、保持电流和重夹滑移。调姿记录只在本次进程内有效。可核对日志 `alignment_j5_planned`、`alignment_regrasped`、`alignment_completed` 和 `place_orientation_check`。默认 `max_place_correction_deg` 为 10°，超限停止。更换过渡点、工件或躯干朝向后须复核夹持角和安装四元数。
 
@@ -83,7 +83,7 @@ workpieceRange.yaml仅检查原始MQTT position2.x和position2.y，边界包含�
 ### 工件完整相对变换
 
 完整相对变换跟踪（已部署到tianji，2026-12-09）
-首次A1无遮挡夹取到20mm或电流保持完成后，读取新鲜实际法兰反馈，同时使用本条原始MQTT position2位置和orientation建立工件坐标系；原始工件姿态不被所选工具绕Z角覆盖。
+首次A1无遮挡夹取确认电流保持后，读取新鲜实际法兰反馈，同时使用本条原始MQTT position2位置和orientation建立工件坐标系；原始工件姿态不被所选工具绕Z角覆盖。
 内部保存T_F_W=inverse(T_B_F_grasp)×T_B_W_MQTT；后续按T_B_W_now=T_B_F_now×T_F_W发布工件位置及姿态。F为法兰、W为工件、B为body_base。
 这与工具尖端参考的T_G_W=inverse(T_B_G_grasp)×T_B_W_MQTT、T_B_W_now=T_B_G_now×T_G_W完全等价；T_B_G由实际法兰反馈和当时配置的工具变换得到。内存审计记录同时保留MQTT工件位姿、实际法兰/工具位姿及两种完整相对变换。
 新抓取记录不再只用固定工具偏移和负绕Z角；缺少/无效原始position2位姿或无新鲜反馈时拒绝建立附着，不虚构简化记录。两臂各自持件记录独立，第二件不覆盖第一件。
@@ -167,7 +167,7 @@ MQTT 视觉目标是 `body_base` 下的工件位姿；工件原点作为夹具�
 
 当前接收 `无遮挡正面`、`无遮挡背面`，以及范围内或满足仅Y越界A1例外的 `有遮挡正面`、`有遮挡背面`。A1/A2 判定与复拍（2026-12-05）：先检查 position2.X/Y 是否在 workpieceRange.yaml 范围内，再将 MQTT 的 xyzw 四元数作用于工件局部 Z 轴，在 body_base 中计算它与世界 Z 轴的较小夹角 α（0°～90°，朝上和朝下均视为平放）。计算式为 α=atan2(sqrt(zx²+zy²), abs(zz))，不对世界 Z 轴作 XOY 投影。scene.launch.py 参数 grasp_tilt_threshold_deg 默认 25.0°：正常标签且 position2.X/Y 在范围内、α<阈值才走 A1；范围内 α≥阈值走普通 A2，越界先判断仅Y越界A1及新增A2例外，其余忽略并发送no；范围内有遮挡正面/背面走下述A1释放复拍分支；“竖直”和其他标签忽略。越界分流记录 outside_range_routed，不满足X范围内/Y越界例外的高倾角背面忽略记录 outside_high_back_ignored；字段无效或 A2 缺少有效 position2 仍拒绝，第二件可操作臂及跳过规则仍适用。节点日志的 grasp_started / previewed 记录 flow=A1/A2 和 tilt_deg。
 
-范围内有遮挡目标（2026-12-07）：接收“有遮挡正面”和“有遮挡背面”，以 position2.X/Y 检查 workpieceRange.yaml，含边界；范围外且不满足仅Y越界A1例外时，这两个标签忽略并向waitingforphoto发送no，不请求新照片，保持等待。范围内无论倾斜角 α，均使用 A1 的 position1→position2 路径及 MQTT 姿态（保留工具补偿及 A1 调姿重试），必须有有效、非全零 position2。到 position2 后夹爪张开到20 mm，实际到位或满足电流保持条件后，保持成功姿态直线退回 position1 的 X/Y、Z=position1.Z+0.06 m；随后夹爪闭合到0 mm并等实际到位，让工件落下，操作臂回pre，再直线恢复body_photo并请求grasp复拍。不创建附着、不增加抓取计数、不执行抓取后的J4增量；保留另一臂工件及当前第一/第二件等待阶段。第二件仍按既有可操作臂、Y跳过及首件背面先交接规则处理；运动拒绝、夹爪故障/超时或拍照发布失败则停止。
+范围内有遮挡目标（2026-12-07）：接收“有遮挡正面”和“有遮挡背面”，以 position2.X/Y 检查 workpieceRange.yaml，含边界；范围外且不满足仅Y越界A1例外时，这两个标签忽略并向waitingforphoto发送no，不请求新照片，保持等待。范围内无论倾斜角 α，均使用 A1 的 position1→position2 路径及 MQTT 姿态（保留工具补偿及 A1 调姿重试），必须有有效、非全零 position2。到 position2 后夹爪张开到20 mm，确认电流保持后，保持成功姿态直线退回 position1 的 X/Y、Z=position1.Z+0.06 m；随后夹爪闭合到0 mm并等实际到位，让工件落下，操作臂回pre，再直线恢复body_photo并请求grasp复拍。不创建附着、不增加抓取计数、不执行抓取后的J4增量；保留另一臂工件及当前第一/第二件等待阶段。第二件仍按既有可操作臂、Y跳过及首件背面先交接规则处理；运动拒绝、夹爪故障/超时或拍照发布失败则停止。
 
 
 其余越界规则（不满足仅Y越界A1例外；以 position2.X/Y 对照 workpieceRange.yaml，边界仍算范围内）：
@@ -199,11 +199,11 @@ MQTT 视觉目标是 `body_base` 下的工件位姿；工件原点作为夹具�
 可在 `/scene/status` 查看总体 `state` 和工件状态 `workpieces`；失败时带 `reason`，具体步骤写入 scene 节点日志。状态消息默认以 2 Hz（`status_publish_rate_hz:=2.0`）持续发布，且在可见数据变化时立即发布。
 每条状态 JSON 的 `workpieces` 记录左右臂工件面向：`front` 为正面、`back` 为反面、`null` 为无工件。抓取夹爪确认后记录；背面件交接的原夹爪确认释放后，接收臂记为正面，原臂清空；人工 detach 后清空；自动收尾时保留。它只表示程序流程状态。
 
-A1 到达 `position2` 后，scene 直接向所选手臂夹爪发送 20 mm 命令（夹爪需已由启动脚本使能），等待夹爪到位或触发电流阈值并保持当前位置。电流保持可能发生在 20 mm 之前；这两种完成反馈都会自动记录工件附着并启动回退，无需手动调用附着服务。默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。
+A1 到达 `position2` 后，scene 直接向所选手臂夹爪发送 20 mm 命令（夹爪需已由启动脚本使能），等待触发电流阈值并保持当前位置。电流保持可能发生在 20 mm 之前；确认电流保持后才会自动记录工件附着并启动回退，无需手动调用附着服务。默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。
 
 scene 将所选绕轴角和法兰到夹具尖端的偏移作为固定变换，
 每次收到该手臂的新鲜法兰位姿，就在 `/scene/workpiece_pose` 发布工件在 `body_base` 下的估计位姿。
-持件运动期间持续更新，工件完整位姿由当前法兰反馈乘以夹取/交接时保存的完整相对变换求得。`header.stamp` 沿用法兰位姿的时间戳。服务成功只表示退回命令已发送；详细交接步骤查看 scene 节点日志。两次抓取且双臂到行车位后 `/scene/status` 为 `state=scrap_success`、`completed_grasps=2`；第二件跳过且收尾完成时为 `completed_grasps=1`。失败时为 `state=failed` 并带 `reason`，其余流程为 `state=running`。释放工件时调用分离服务，停止发布。夹爪达到目标或触发电流保持时自动附着；电流保持不保证实物已夹牢。scene 重启后需重新建立附着状态。
+持件运动期间持续更新，工件完整位姿由当前法兰反馈乘以夹取/交接时保存的完整相对变换求得。`header.stamp` 沿用法兰位姿的时间戳。服务成功只表示退回命令已发送；详细交接步骤查看 scene 节点日志。两次抓取且双臂到行车位后 `/scene/status` 为 `state=scrap_success`、`completed_grasps=2`；第二件跳过且收尾完成时为 `completed_grasps=1`。失败时为 `state=failed` 并带 `reason`，其余流程为 `state=running`。释放工件时调用分离服务，停止发布。夹爪确认电流保持时自动附着；电流保持不保证实物已夹牢。scene 重启后需重新建立附着状态。
 
 ```bash
 ros2 topic echo /scene/status
@@ -218,7 +218,7 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 `{"state":"failed","workpieces":{"left":null,"right":null},"reason":"..."}`。
 `completed_grasps=1` 表示第二件因 Y 超范围跳过后收尾完成。自动收尾后夹爪未闭合，`workpieces` 保留，后续手臂移动时 `/scene/status` 仍以 2 Hz 发布当前工件面向；已跟踪工件的 `/scene/workpiece_pose` 随持有臂法兰反馈继续更新。节点启动时发布 `running`；新一轮抓取开始时恢复为 `running`。节点默认按 `status_publish_rate_hz:=2.0`（2 Hz）持续发布当前状态，可见数据变化时也会立即发布；`event` 和逐步目标数据只写入节点日志。
 
-左臂到达交接点后，右臂自动先到 `right_handover_joints`；控制节点确认到位后等待 `interval`（默认 1.0 秒），再保持姿态沿 `body_base` 的 +Y 直线运动 6.5 cm。随后右夹爪到 20 mm 或触发电流保持，切换工件附着到右臂，左夹爪到 0 mm，右臂先退回预备交接关节位，再到 `right_arm_joint_pre` 准备姿态。接收夹爪到位时根据双臂新鲜法兰反馈和原持有臂附着记录计算接收臂完整相对变换，保留计算出的局部XY及相对姿态，局部Z采用tool_tip_offset_z_m标定深度，原始计算值另存日志；后续按此完整变换持续发布工件位姿并反算放置目标。`right_handover_joints`、`handover_y_offset_m`（右接收臂）和 `left_handover_y_offset_m`（左接收臂）在两种启动方式下均可用同名参数覆盖。夹爪反馈错误或 15 秒未到位时流程停止，需检查现场并重启 scene。
+左臂到达交接点后，右臂自动先到 `right_handover_joints`；控制节点确认到位后等待 `interval`（默认 1.0 秒），再保持姿态沿 `body_base` 的 +Y 直线运动 6.5 cm。随后右夹爪向 20 mm 张开并确认电流保持，切换工件附着到右臂，左夹爪到 0 mm，右臂先退回预备交接关节位，再到 `right_arm_joint_pre` 准备姿态。接收夹爪到位时根据双臂新鲜法兰反馈和原持有臂附着记录计算接收臂完整相对变换，保留计算出的局部XY及相对姿态，局部Z采用tool_tip_offset_z_m标定深度，原始计算值另存日志；后续按此完整变换持续发布工件位姿并反算放置目标。`right_handover_joints`、`handover_y_offset_m`（右接收臂）和 `left_handover_y_offset_m`（左接收臂）在两种启动方式下均可用同名参数覆盖。夹爪反馈错误或 15 秒未到位时流程停止，需检查现场并重启 scene。
 
 该位姿由当前法兰位姿和夹取/交接时记录的完整相对变换推算，不是工件的独立视觉测量；前提是工件夹取后相对夹具不滑动。分别订阅 `/scene/workpiece_pose/left` 与 `/scene/workpiece_pose/right` 可区分两侧工件；原 `/scene/workpiece_pose` 保留最近一次抓取或交接所跟踪的工件位姿。
 附着期间只在第一次抓取完成并进入 `awaiting_second_target` 状态时接收第二条无遮挡正面、无遮挡背面或竖直 MQTT 目标（按 A1/A2 分流）；其他阶段不接收新目标。

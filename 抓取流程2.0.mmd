@@ -64,7 +64,7 @@ flowchart TD
         OCCLUDED_RANGE{"position2.X/Y范围内且目标有效、position2非全零？"}
         OCCLUDED_RANGE -- "越界：发送no并保持等待" --> VISION_WAIT
         OCCLUDED_RANGE -- "有效且范围内" --> OCCLUDED_A1
-        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→20mm到位或电流保持<br/>直线回退至position1的X/Y、Z+6cm→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
+        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→内撑确认电流保持<br/>直线回退至position1的X/Y、Z+6cm→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
         OCCLUDED_A1 --> VISION_WAIT
         RANGE_GATE -- "越界" --> OUTSIDE_A2_GATE
         OUTSIDE_A2_GATE{"position2仅Y越界且X范围内<br/>无遮挡正面/背面<br/>α>outside_grasp_tilt_threshold_deg（默认40°）？"}
@@ -115,11 +115,11 @@ flowchart TD
         LEFT_SOURCE["左臂到 left_post_grasp_joints<br/>等待完成"]
         RIGHT_RECEIVER["右臂到 right_handover_joints<br/>等待完成，再等待 interval，默认 1 s"]
         RIGHT_APPROACH["右臂保持当前姿态<br/>沿 body_base +Y 直线靠近 0.065 m"]
-        RIGHT_GRIP["右夹爪张开到 20 mm<br/>等待实际到位或电流限制保持"]
+        RIGHT_GRIP["右夹爪张开到 20 mm<br/>等待电流限制保持"]
         RIGHT_SOURCE["右臂到 right_post_grasp_joints<br/>等待完成"]
         LEFT_RECEIVER["左臂到 left_handover_joints<br/>等待完成，再等待 interval，默认 1 s"]
         LEFT_APPROACH["左臂保持当前姿态<br/>沿 body_base -Y 直线靠近 0.063 m"]
-        LEFT_GRIP["左夹爪张开到 20 mm<br/>等待实际到位或电流限制保持"]
+        LEFT_GRIP["左夹爪张开到 20 mm<br/>等待电流限制保持"]
         CAPTURE["接收夹爪完成后，用双臂新鲜法兰反馈计算附着变换<br/>背面姿态：q_front = q_back × q_local_X_180<br/>只修正工件坐标姿态，无额外翻转运动<br/>保存接收法兰到工件的完整XYZ和相对四元数<br/>局部Z不再覆盖为标称工具长度"]
         SOURCE_RELEASE["原持有侧夹爪闭合到 0 mm并等实际到位<br/>清除原侧工件与附着记录<br/>接收侧记录为 front"]
         RECEIVER_RETREAT["接收臂退回自己的 handover_joints<br/>等待完成"]
@@ -247,7 +247,7 @@ flowchart TD
 
     subgraph A1_PROCESS["⑧ A1 正常抓取、回退与第一/第二件分支"]
         direction TB
-        A1_GRIP["到达 position2 后，操作侧夹爪张开到 20 mm<br/>等待实际到位，或触发电流限制并稳定保持"]
+        A1_GRIP["到达 position2 后，操作侧夹爪张开到 20 mm<br/>等待电流限制保持"]
         A1_ATTACH["检查新鲜法兰反馈与后续运动订阅者<br/>保存原始MQTT position2工件位姿和实际法兰反馈<br/>T_F_W = inverse(T_B_F_grasp) × T_B_W_MQTT<br/>自动建立完整附着记录，后续当前法兰 × T_F_W跟踪<br/>无遮挡正面记 front；无遮挡背面记 back"]
         A1_RETREAT["保持已选法兰姿态<br/>直线退回保存的 position1，等待完成"]
         A1_J4["读取最新躯干关节反馈<br/>只将 J4 设为当前角度 +0.25 rad<br/>其余五轴保持；等待完成"]
@@ -271,7 +271,7 @@ flowchart TD
         ALIGN_FACE -- "背面" --> ALIGN_BACK["交接并回 pre，接收臂持件，原抓取臂辅助"] --> ALIGN_BODY
         ALIGN_BODY["确认辅助臂空闲"]
         ALIGN_BODY --> ALIGN_CLAMP["持件臂到调角位，左持件或 photo2 右持件先转 J5，外夹前和解除内撑前复核误差 ≤10°<br/>photo1 右持件保持不动<br/>辅助臂到外夹位<br/>张开40mm，上升50mm，向0mm闭合并确认电流保持"]
-        ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，仅转J5<br/>内撑20mm，重建附着关系"]
+        ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，仅转J5<br/>内撑20mm并确认电流保持，重建附着关系"]
         ALIGN_ROTATE --> ALIGN_EXIT["辅助臂张开40mm、退回、收至0mm<br/>双臂回pre、躯干回body_photo<br/>由辅助臂抓第二件"]
         ALIGN_EXIT --> SECOND_WAIT_STATE --> PHOTO_REQUEST
         ALIGN_CLAMP -. "空夹或异常" .-> ERROR
@@ -308,7 +308,7 @@ flowchart TD
         PLACE_SELECT{"是否还有工件？<br/>坑位号在 1～8 内？"}
         PLACE_FACE{"是否存在 front 工件？"}
         PLACE_SIDE{"已调姿或关闭调姿？<br/>优先已调姿工件"}
-        PLACE_BACK["只有 back：要求另一臂为空<br/>躯干 body_home → 原臂交接预设 → 接收臂交接预设<br/>接收臂沿 +Y 6.5 cm 或 -Y 6.3 cm 靠近<br/>接收夹爪 20 mm 到位或电流保持<br/>保存修正后的附着变换，原夹爪 0 mm 到位释放<br/>接收臂退回交接预备位，双臂同步回 pre<br/>接收侧改记 front；放置交接不额外等待 interval"]
+        PLACE_BACK["只有 back：要求另一臂为空<br/>躯干 body_home → 原臂交接预设 → 接收臂交接预设<br/>接收臂沿 +Y 6.5 cm 或 -Y 6.3 cm 靠近<br/>接收夹爪向 20 mm 张开并确认电流保持<br/>保存修正后的附着变换，原夹爪 0 mm 到位释放<br/>接收臂退回交接预备位，双臂同步回 pre<br/>接收侧改记 front；放置交接不额外等待 interval"]
         PLACE_STATION["按坑位与实际放置臂计算站点<br/>坑 1/5：右 S1、左 S2；坑 2/6：右 S2、左 S3<br/>坑 3/7：右 S3、左 S4；坑 4/8：右 S4、左 S5"]
         PLACE_ORDER{"本件前已完成调姿或交接？<br/>或是否为本轮首个放置件？"}
         PLACE_PARK_FIRST["是：先 HTTP 到站并确认 arrived<br/>再躯干 PTP 到 body_place_photo，等待完成"]
@@ -387,7 +387,7 @@ flowchart TD
     subgraph FEEDBACK["⑬ 全流程反馈、超时与异常出口"]
         direction TB
         STATUS_NOTE["/scene/status 为 String，其 data 是 JSON<br/>默认 2 Hz 持续发布，状态变化时立即发布<br/>运行中 state=running；错误 state=failed 并带 reason<br/>workpieces.left/right 为 front、back 或 null<br/>A1/A2、α 和具体动作写入节点日志"]
-        GRIP_NOTE["夹爪实际到位：反馈 valid、enabled、error_code=0<br/>at_target=true，实际与反馈目标距指令目标均≤2 mm<br/>外夹必须电流保持，内撑允许电流保持<br/>还须 target_active、current_limit_reached、holding_position<br/>外夹确认及持续复核不比较开度，内撑保留位置检查<br/>遇阻也可触发保持，不能证明实物抓牢"]
+        GRIP_NOTE["释放及普通定位：反馈 valid、enabled、error_code=0<br/>at_target=true，实际与反馈目标距指令目标均≤2 mm<br/>内撑和外夹均须电流保持<br/>还须 target_active、current_limit_reached、holding_position<br/>内撑和外夹确认及复核均不比较开度<br/>遇阻也可触发保持，不能证明实物抓牢"]
         MOTION_NOTE["各运动步骤以对应 task_id 的 completed 推进<br/>夹爪最长等待 15 s；运动终态最长等待 120 s<br/>需要位姿或关节反馈时，缺失/过期即拒绝继续<br/>body_photo1 直线恢复，body_photo2 按六轴关节目标恢复<br/>放置躯干按配置选择直线或PTP"]
         RECONNECT["通信断连：保留当前动作、队列和工件记录<br/>进入 reconnect_waiting，不自动进入下一步"]
         RECONNECT_CMD(["操作员检查后发布 /gento_control/reconnect，Empty"])

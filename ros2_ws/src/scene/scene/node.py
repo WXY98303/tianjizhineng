@@ -782,18 +782,15 @@ class VisionTargets(Node):
                 self.place_step = None
             self.report('rejected', reason=f'{side} gripper invalid or fault at {step}')
             return
-        at_target = (message.at_target and
+        inner_grip = step in (
+            'left_grasp', 'right_grasp', 'right_direct_grasp', 'left_handover_grasp',
+            'left_occluded_grasp', 'right_occluded_grasp',
+            'place_handover_grasp_left', 'place_handover_grasp_right')
+        contact = inner_grip or step in ('holder_clamp', 'owner_regrasp')
+        at_target = (not contact and message.at_target and
                      abs(message.position_m - target) <= .002 and
                      abs(message.target_position_m - target) <= .002)
-        held_by_current_limit = (step in ('left_grasp', 'right_grasp', 'right_direct_grasp',
-                                         'left_handover_grasp',
-                                         'left_occluded_grasp', 'right_occluded_grasp',
-                                         'place_handover_grasp_left', 'place_handover_grasp_right') and
-                                 message.target_active and message.current_limit_reached and
-                                 message.holding_position and
-                                 math.isfinite(message.position_m) and
-                                 math.isfinite(message.target_position_m) and
-                                 abs(message.position_m - message.target_position_m) <= .002)
+        held_by_current_limit = inner_grip and Alignment.current_hold(message)
         if alignment and alignment.command is not None:
             try:
                 if not alignment.grip_done(self, step, side, message, at_target):

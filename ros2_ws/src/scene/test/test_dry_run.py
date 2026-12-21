@@ -1739,6 +1739,10 @@ def test_place_handover_marks_receiving_arm_front_after_release(monkeypatch):
                             position_m=.020, target_position_m=.020, target_active=False,
                             current_limit_reached=False, holding_position=False)
     VisionTargets.on_gripper_state(scene, 'left', grasp)
+    assert scene.gripper_pending is not None
+    grasp.target_active = grasp.current_limit_reached = grasp.holding_position = True
+    grasp.position_m = .026061
+    VisionTargets.on_gripper_state(scene, 'left', grasp)
     assert scene.workpiece_faces == {'left': None, 'right': 'back'}
     assert scene.place_actions[0] == ('handover_release', 'right')
     scene.gripper_pending = ('right', 0., 'place_handover_release_right', -100.)
@@ -1914,6 +1918,9 @@ def test_right_retreat_then_both_arms_return_pre_and_home(monkeypatch):
         position_m=.020, target_position_m=.020, target_active=True,
         current_limit_reached=False, holding_position=False,
     )
+    VisionTargets.on_gripper_state(scene, 'right', feedback)
+    assert scene.gripper_pending is not None
+    feedback.current_limit_reached = feedback.holding_position = True
     VisionTargets.on_gripper_state(scene, 'right', feedback)
     assert [step[0] for step in scene.post_grasp_targets] == [
         'left_release', 'right_handover_retreat']

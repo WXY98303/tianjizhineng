@@ -63,7 +63,7 @@ workpieceRange.yaml仅检查原始MQTT position2.x和position2.y，边界包含�
 ### 工件完整相对变换
 
 完整相对变换跟踪（已部署到tianji，2026-12-09）
-首次A1无遮挡夹取到20mm或电流保持完成后，读取新鲜实际法兰反馈，同时使用本条原始MQTT position2位置和orientation建立工件坐标系；原始工件姿态不被所选工具绕Z角覆盖。
+首次A1无遮挡夹取确认电流保持后，读取新鲜实际法兰反馈，同时使用本条原始MQTT position2位置和orientation建立工件坐标系；原始工件姿态不被所选工具绕Z角覆盖。
 内部保存T_F_W=inverse(T_B_F_grasp)×T_B_W_MQTT；后续按T_B_W_now=T_B_F_now×T_F_W发布工件位置及姿态。F为法兰、W为工件、B为body_base。
 这与工具尖端参考的T_G_W=inverse(T_B_G_grasp)×T_B_W_MQTT、T_B_W_now=T_B_G_now×T_G_W完全等价；T_B_G由实际法兰反馈和当时配置的工具变换得到。内存审计记录同时保留MQTT工件位姿、实际法兰/工具位姿及两种完整相对变换。
 新抓取记录不再只用固定工具偏移和负绕Z角；缺少/无效原始position2位姿或无新鲜反馈时拒绝建立附着，不虚构简化记录。两臂各自持件记录独立，第二件不覆盖第一件。
@@ -236,7 +236,7 @@ ros2 topic pub --once /scene/arm_position std_msgs/msg/Int8 '{data: 3}'  # 躯�
 ros2 topic echo /scene/status
 ```
 
-运行时 scene 必须设置 `dry_run:=false`，且上一任务已完成。A1 正常抓取前无需调用 `/scene/attach_workpiece`：有效的 `position2` 到位后，scene 直接让抓取侧夹爪张开到 20 mm（需已在启动时使能）；到位或触发电流限制保持后，自动附着工件并回退。若 `position2` 缺失或是全零占位，不会自动附着和进入完整回退。夹爪电流限制保持只满足程序继续条件，不能证明实际夹牢。
+运行时 scene 必须设置 `dry_run:=false`，且上一任务已完成。A1 正常抓取前无需调用 `/scene/attach_workpiece`：有效的 `position2` 到位后，scene 直接让抓取侧夹爪张开到 20 mm（需已在启动时使能）；确认电流限制保持后，自动附着工件并回退。若 `position2` 缺失或是全零占位，不会自动附着和进入完整回退。夹爪电流限制保持只满足程序继续条件，不能证明实际夹牢。
 
 无论是随 `run_all_first.sh` / `run_all_second.sh` 启动还是单独运行 `scripts/run_scene.sh`，scene 默认均订阅 MQTT `vs/workpiece/6d_pose`。消息须含 `label`、`position1`、`orientation`，自动抓取还须提供有效 `position2`。接收 `无遮挡正面`、`无遮挡背面`，以及范围内或满足仅Y越界A1例外的 `有遮挡正面`、`有遮挡背面`；其他标签与 retained 消息被忽略。位置单位为米，姿态是 `body_base` 下的 `xyzw` 单位四元数；位置是夹具尖端目标，法兰到尖端默认沿局部 +Z 相距 0.20 m。第一次按 `position1.Y≥0` 选左臂，否则选右臂；第二次按第一件所在手臂和流程分支选臂，详见 [抓取流程 2.0](抓取流程2.0.txt) 与 [流程图](抓取流程2.0.mmd)。
 
@@ -330,7 +330,7 @@ ros2 service call /scene/car_retry std_srvs/srv/Trigger '{}'
 
 抓取 A1/A2：A1/A2 判定与复拍（更新于 2026-12-07）：先检查 position2.X/Y 是否在 workpieceRange.yaml 范围内，再将 MQTT 的 xyzw 四元数作用于工件局部 Z 轴，在 body_base 中计算它与世界 Z 轴的较小夹角 α（0°～90°，朝上和朝下均视为平放）。计算式为 α=atan2(sqrt(zx²+zy²), abs(zz))，不对世界 Z 轴作 XOY 投影。scene.launch.py 参数 grasp_tilt_threshold_deg 默认 25.0°：正常标签且 position2.X/Y 在范围内、α<阈值才走 A1；范围内 α≥阈值走普通 A2，越界先判断仅Y越界A1及新增A2例外，其余忽略并发送no；范围内有遮挡正面/背面走下述A1释放复拍分支；“竖直”和其他标签忽略。越界分流记录 outside_range_routed，不满足X范围内/Y越界例外的高倾角背面忽略记录 outside_high_back_ignored；字段无效或 A2 缺少有效 position2 仍拒绝，第二件可操作臂及Y超限发no等待规则仍适用。节点日志的 grasp_started / previewed 记录 flow=A1/A2 和 tilt_deg。
 
-范围内有遮挡目标（2026-12-07）：接收“有遮挡正面”和“有遮挡背面”，以 position2.X/Y 检查 workpieceRange.yaml，含边界；范围外且不满足仅Y越界A1例外时，这两个标签忽略并向waitingforphoto发送no，不请求新照片，保持等待。范围内无论倾斜角 α，均使用 A1 的 position1→position2 路径及 MQTT 姿态（保留工具补偿及 A1 调姿重试），必须有有效、非全零 position2。到 position2 后夹爪张开到20 mm，实际到位或满足电流保持条件后，保持成功姿态直线退回 position1 的 X/Y、Z=position1.Z+0.06 m；随后夹爪闭合到0 mm并等实际到位，让工件落下，操作臂回pre，再直线恢复body_photo并请求grasp复拍。不创建附着、不增加抓取计数、不执行抓取后的J4增量；保留另一臂工件及当前第一/第二件等待阶段。第二件仍按既有可操作臂、Y超限发no等待及首件背面合法目标后交接规则处理；运动拒绝、夹爪故障/超时或拍照发布失败则停止。
+范围内有遮挡目标（2026-12-07）：接收“有遮挡正面”和“有遮挡背面”，以 position2.X/Y 检查 workpieceRange.yaml，含边界；范围外且不满足仅Y越界A1例外时，这两个标签忽略并向waitingforphoto发送no，不请求新照片，保持等待。范围内无论倾斜角 α，均使用 A1 的 position1→position2 路径及 MQTT 姿态（保留工具补偿及 A1 调姿重试），必须有有效、非全零 position2。到 position2 后夹爪张开到20 mm，确认电流保持后，保持成功姿态直线退回 position1 的 X/Y、Z=position1.Z+0.06 m；随后夹爪闭合到0 mm并等实际到位，让工件落下，操作臂回pre，再直线恢复body_photo并请求grasp复拍。不创建附着、不增加抓取计数、不执行抓取后的J4增量；保留另一臂工件及当前第一/第二件等待阶段。第二件仍按既有可操作臂、Y超限发no等待及首件背面合法目标后交接规则处理；运动拒绝、夹爪故障/超时或拍照发布失败则停止。
 
 
 其余越界规则（不满足仅Y越界A1例外；以 position2.X/Y 对照 workpieceRange.yaml，边界仍算范围内）：
