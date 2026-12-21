@@ -17,7 +17,7 @@ from std_msgs.msg import String,Empty
 from gento_interfaces.srv import DriverQuery
 from gento_interfaces.action import ExecuteTrajectory
 from gento_driver.engine import Engine
-from gento_driver.node import Bridge
+from gento_driver.node import Bridge, body_point_due
 from gento_driver.conversions import JOINT_NAMES,BODY_JOINT_NAMES,HEAD_JOINT_NAMES
 from gento_driver.safety import validate_goal
 from gento_control.node import Control
@@ -513,6 +513,15 @@ def test_body_task_uses_action_and_same_single_connection(graph):
     until(lambda:not g.control.busy)
     assert g.robot.body_positions==[1.,0.,0.,0.,0.,0.]
     assert len(g.links)==1
+
+
+def test_body_point_due_allows_up_to_100ms_delay():
+    # Point 50 is scheduled one second after playback starts.
+    assert not body_point_due(10., 50, 10.999)
+    for now in (11., 11.041, 11.099, 11.100):
+        assert body_point_due(10., 50, now)
+    with pytest.raises(RuntimeError, match=r'index=50, delay_ms=100[.]001, limit_ms=100'):
+        body_point_due(10., 50, 11.100001)
 
 
 def test_body_pose_streams_verified_line_points(graph):

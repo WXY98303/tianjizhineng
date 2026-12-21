@@ -32,6 +32,18 @@ from .body_kinematics import LunaBodyKinematics, pose_error
 from .body_cartesian import plan_body_line
 
 
+BODY_STREAM_MAX_DELAY_S = 0.100
+
+
+def body_point_due(started, index, now):
+    scheduled = started + index / 50.
+    if now > scheduled + BODY_STREAM_MAX_DELAY_S:
+        raise RuntimeError(
+            f'Body Cartesian command stream fell behind schedule: index={index}, '
+            f'delay_ms={(now - scheduled) * 1000:.3f}, limit_ms={BODY_STREAM_MAX_DELAY_S * 1000:.0f}')
+    return now >= scheduled
+
+
 def wire_json(value):
     # Preserve invalid controller telemetry as null in diagnostic JSON, not NaN tokens.
     def clean(item):
@@ -575,11 +587,7 @@ class Bridge(Node):
                     active=self.active
                     points=active['plans'][3]
                     index=active['body_next_index']
-                    if index<len(points):
-                        delay=time.monotonic()-active['started']-index/50.
-                        if delay>.04:
-                            raise RuntimeError('Body Cartesian command stream fell behind schedule')
-                    if index<len(points) and delay>=0:
+                    if index < len(points) and body_point_due(active['started'], index, time.monotonic()):
                         self.engine.check_cancel()
                         self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,points[index]),
                                             f'Body Cartesian point {index}')
