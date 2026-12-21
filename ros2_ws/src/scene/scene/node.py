@@ -810,7 +810,7 @@ class VisionTargets(Node):
         at_target = (not contact and message.at_target and
                      abs(message.position_m - target) <= .002 and
                      abs(message.target_position_m - target) <= .002)
-        held_by_current_limit = inner_grip and Alignment.current_hold(message)
+        held_by_current_limit = inner_grip and Alignment.inner_reached(message)
         if alignment and alignment.command is not None:
             try:
                 if not alignment.grip_done(self, step, side, message, at_target):
