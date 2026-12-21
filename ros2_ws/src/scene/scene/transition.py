@@ -93,7 +93,7 @@ class Alignment:
         self.lift = number('holder_lift_m', .05, .001, .15)
         self.opening = number('holder_open_m', .040, .005, .098)
         self.clamp = number('holder_clamp_m', 0., 0., self.opening - .003)
-        self.regrasp = number('regrasp_open_m', .020, .005, .098)
+        self.regrasp = number('regrasp_open_m', .027, .005, .098)
         self.limit = number('transition_j5_limit_deg', 170., 1., 170.)
         self.max_error = number('max_place_correction_deg', 10., .01, 30.)
         self.ready = set()

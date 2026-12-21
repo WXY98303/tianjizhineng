@@ -453,7 +453,7 @@ def test_alignment_gripper_widths(monkeypatch, owner):
     helper = other(owner)
     assert commands == [
         (helper, .040, 'holder_open'), (helper, 0., 'holder_clamp'),
-        (owner, 0., 'owner_release'), (owner, .020, 'owner_regrasp'),
+        (owner, 0., 'owner_release'), (owner, .027, 'owner_regrasp'),
         (helper, .040, 'holder_release'), (helper, 0., 'holder_reset')]
 
 
@@ -602,7 +602,7 @@ def test_regrasp_only_accepts_current_hold(monkeypatch, opening):
     arm, target, kind, when = n.gripper_pending
     n.gripper_pending = (arm, target, kind, when - .2)
     feedback = grip(n.alignment.command + 1, opening, True)
-    feedback.target_position_m = .020
+    feedback.target_position_m = target
     cls.on_gripper_state(n, arm, feedback)
     assert n.state == 'next'
     step(cls, n, sent, 42)

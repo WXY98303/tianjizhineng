@@ -10,7 +10,7 @@ scene_vision_targets:
     holder_open_m: 0.040
     # 外夹闭合目标；仅到位而未触发电流保持时禁止解除内撑。
     holder_clamp_m: 0.000
-    regrasp_open_m: 0.020
+    regrasp_open_m: 0.027
     # 工具相对于工件的局部 Z 角，按当前放置过渡点标定。
     left_place_tool_yaw_deg: 4.0720
     right_place_tool_yaw_deg: 177.9345
