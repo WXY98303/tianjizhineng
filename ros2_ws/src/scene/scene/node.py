@@ -37,6 +37,7 @@ from .geometry import (_parse_payload, flange_target_from_tip, joint5_restore_wa
 CARRY_PRESET = 'grasp_success_cat_move_Arms_posture'
 
 
+GRASP_HOME_LIFT = ('grasp_home_lift', 'body_pose', None, None)
 PHOTO_PRESETS = ('body_photo', 'body_photo1', 'body_photo2')
 
 
@@ -530,12 +531,24 @@ class VisionTargets(Node):
         if side_publisher is not None:
             side_publisher.publish(output)
 
-    def final_cleanup_targets(self, *, empty_result=False):
+    def grasp_home_lift_pose(self):
+        feedback = getattr(self, 'body_pose_feedback', None)
+        if feedback is None or not 0 <= time.monotonic() - feedback[1] <= .5:
+            raise ValueError('No fresh body pose feedback for grasp home lift')
+        pose = feedback[0].pose  # on_body_pose accepts only body_base feedback.
+        xyz = (pose.position.x, pose.position.y, pose.position.z + .10)
+        q = tuple(getattr(pose.orientation, axis) for axis in 'xyzw')
+        if not all(math.isfinite(v) for v in xyz + q) or abs(sum(v*v for v in q) - 1.) > .001:
+            raise ValueError('Invalid body pose feedback for grasp home lift')
+        return xyz, q
+
+    def final_cleanup_targets(self, *, empty_result=False, after_handover=False):
         # An all-no photo continues via start_place; other finishes request navigation directly.
         body = (('empty_body_home', 'body_joints', self.arm_positions['body_home', 'body_joints'], None)
                 if empty_result else ('body_zero', 'body_joints', (0.,) * 6, None))
         step = 'empty_carry' if empty_result else 'carry'
-        return [body] + [
+        # A handover has already lifted and homed the body. Only the arms moved since.
+        return ([body] if after_handover else [GRASP_HOME_LIFT, body]) + [
             (f'{side}_{step}', 'joints', self.arm_positions.get((CARRY_PRESET, side)), None)
             for side in ('left', 'right')
         ]
@@ -1033,6 +1046,14 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
+        if step == 'grasp_home_lift':
+            try:
+                target, orientation = VisionTargets.grasp_home_lift_pose(self)
+            except ValueError as exc:
+                self.post_grasp_targets.clear()
+                self.state = 'fault'
+                self.report('rejected', reason=str(exc))
+                return False
         if step == 'body_j4_clearance':
             joints = self.current_body_joints()
             if joints is None:
@@ -1669,7 +1690,10 @@ class VisionTargets(Node):
                 raise ValueError(f'Failed gripper command: {kind}')
             self.place_step = (kind, detail)
             return
-        if kind == 'body_pose':
+        if kind == 'grasp_home_lift':
+            publisher = self.body_pose_publisher
+            xyz, q = VisionTargets.grasp_home_lift_pose(self)
+        elif kind == 'body_pose':
             if (detail, 'body_pose') in self.arm_positions:
                 publisher = self.body_pose_publisher
                 xyz, q = self.arm_positions[detail, 'body_pose']
@@ -1744,7 +1768,7 @@ class VisionTargets(Node):
             raise ValueError(f'Unknown place step: {kind}')
         if publisher.get_subscription_count() == 0:
             raise ValueError(f'No control subscriber for place {kind}: {detail}')
-        if kind in ('body_pose', 'orientation', 'approach', 'lower', 'retreat',
+        if kind in ('grasp_home_lift', 'body_pose', 'orientation', 'approach', 'lower', 'retreat',
                     'handover_approach', 'holder_up', 'holder_down'):
             command = PoseStamped()
             command.header.stamp = self.get_clock().now().to_msg()
@@ -2336,7 +2360,7 @@ class VisionTargets(Node):
                             self.post_grasp_targets = [
                                 ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
                                 ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
-                                *VisionTargets.final_cleanup_targets(self, empty_result=True),
+                                *VisionTargets.final_cleanup_targets(self, empty_result=True, after_handover=True),
                             ]
                             self.report('empty_back_handover_completed')
                         elif getattr(self, 'back_second_skip', False):
@@ -2345,7 +2369,7 @@ class VisionTargets(Node):
                             self.post_grasp_targets = [
                                 ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
                                 ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
-                                *VisionTargets.final_cleanup_targets(self),
+                                *VisionTargets.final_cleanup_targets(self, after_handover=True),
                             ]
                             self.report('second_target_skipped', arm=self.back_first_arm,
                                         position1_y_m=self.back_second_y,
@@ -2783,6 +2807,7 @@ class VisionTargets(Node):
                         self.post_grasp_targets = [
                             ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
                             ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
+                            GRASP_HOME_LIFT,
                             ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None),
                             ('transfer' if source == 'left' else 'right_transfer', 'joints', source_joints, None),
                         ]
@@ -2954,7 +2979,7 @@ class VisionTargets(Node):
                     self.back_second_y = y
                     transfer = ('transfer', 'joints', self.left_post_grasp_joints, None) if self.back_first_arm == 'left' else (
                         'right_transfer', 'joints', self.right_post_grasp_joints, None)
-                    self.post_grasp_targets = [('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None), transfer]
+                    self.post_grasp_targets = [GRASP_HOME_LIFT, ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None), transfer]
                     self.state = 'next'
                     self.next_at = time.monotonic() + .2
                     self.report('back_handover_queued', arm=self.back_first_arm)

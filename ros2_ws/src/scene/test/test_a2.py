@@ -324,7 +324,7 @@ def test_back_first_handover_still_precedes_second_a2(monkeypatch, side, label, 
     VisionTargets.tick(scene)
     assert scene.back_second_payload == raw
     assert [step[0] for step in scene.post_grasp_targets] == [
-        'body_zero', 'transfer' if side == 'left' else 'right_transfer']
+        'grasp_home_lift', 'body_zero', 'transfer' if side == 'left' else 'right_transfer']
     assert not sent and scene.state == 'next'
 
 
@@ -697,7 +697,7 @@ def test_empty_back_handover_precedes_carry_and_place(monkeypatch, source):
     monkeypatch.setattr(VisionTargets, 'start_place', place)
     VisionTargets.tick(scene)
     assert [item[0] for item in scene.post_grasp_targets] == [
-        'left_return_pre', 'right_return_pre', 'body_zero',
+        'left_return_pre', 'right_return_pre', 'grasp_home_lift', 'body_zero',
         'transfer' if source == 'left' else 'right_transfer']
     assert scene.back_empty_place_pending
     place.assert_not_called()

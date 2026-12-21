@@ -122,6 +122,8 @@ class Alignment:
         node.place_mode = 'align_first' if first else 'align_remaining'
         node.place_active = True
         node.place_actions = handover_steps(source) if back else [('body_joints', 'body_home')]
+        if first:
+            node.place_actions.insert(0, ('grasp_home_lift', 'body'))
         node.place_actions.append(('align_owner', self.owner))
         self.owner_j5 = 0.
         self.turn_grip_id = None

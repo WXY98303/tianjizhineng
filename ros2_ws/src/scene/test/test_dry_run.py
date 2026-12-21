@@ -2040,7 +2040,7 @@ def test_second_grasp_queues_body_zero_and_dual_carry(monkeypatch, second_label)
     VisionTargets.attach_workpiece(scene, None, response)
     assert response.success and scene.front_grasp_arms == ['right', 'left']
     assert [step[0] for step in scene.post_grasp_targets] == [
-        'left_retreat', 'body_j4_clearance', 'left_grasp_pre', 'right_grasp_pre', 'body_zero',
+        'left_retreat', 'body_j4_clearance', 'left_grasp_pre', 'right_grasp_pre', 'grasp_home_lift', 'body_zero',
         'left_carry', 'right_carry']
 
 
@@ -2215,7 +2215,7 @@ def test_back_second_target_always_handover_before_grasp(monkeypatch, first_arm)
     VisionTargets.tick(scene)
     assert scene.state == 'next' and scene.back_second_payload == same
     assert [step[0] for step in scene.post_grasp_targets] == [
-        'body_zero', 'transfer' if first_arm == 'left' else 'right_transfer']
+        'grasp_home_lift', 'body_zero', 'transfer' if first_arm == 'left' else 'right_transfer']
     assert reports[-1][0] == 'back_handover_queued'
     scene.state = 'awaiting_second_target'
     scene.post_grasp_targets = []
@@ -2225,7 +2225,7 @@ def test_back_second_target_always_handover_before_grasp(monkeypatch, first_arm)
     VisionTargets.tick(scene)
     assert scene.state == 'next' and scene.back_second_payload == opposite
     assert [step[0] for step in scene.post_grasp_targets] == [
-        'body_zero', 'transfer' if first_arm == 'left' else 'right_transfer']
+        'grasp_home_lift', 'body_zero', 'transfer' if first_arm == 'left' else 'right_transfer']
     assert reports[-1][0] == 'back_handover_queued'
 
 
@@ -3342,7 +3342,7 @@ def test_all_no_photo_result_dispatches_end_or_place(monkeypatch, held, waiting)
     assert not scene.grasp_photo_ready
     if held:
         assert scene.state == 'next'
-        assert [s[0] for s in scene.post_grasp_targets] == ['empty_body_home','left_empty_carry','right_empty_carry']
+        assert [s[0] for s in scene.post_grasp_targets] == ['grasp_home_lift','empty_body_home','left_empty_carry','right_empty_carry']
         place.assert_not_called()
         end.assert_not_called()
     else:
@@ -3389,6 +3389,7 @@ def test_carry_completion_before_navigation(monkeypatch, result, skipped):
         get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: None)),
         report=Mock())
     targets = cls.final_cleanup_targets(scene)
+    assert targets.pop(0)[0] == 'grasp_home_lift'
     assert targets[0] == ('body_zero', 'body_joints', (0.,)*6, None)
     assert targets[1][2] == presets[presets[16], 'left']
     scene.post_grasp_targets = targets[1:]

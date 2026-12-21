@@ -1,6 +1,7 @@
 """Offline alignment and placement, with controller acknowledgements and gripper feedback."""
 import json
 import math
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -65,6 +66,8 @@ def mock_scene(monkeypatch, source, face):
     node.place_after_handover = False
     node.car_navigation = FakeCarNavigation()
     node.body_pose_ptp_publisher = node.body_pose_publisher
+    node.body_pose_feedback = (NS(pose=NS(position=NS(x=-.05, y=.02, z=.5),
+                                         orientation=NS(x=0., y=.6, z=0., w=.8))), time.monotonic())
     node.workpiece_grasp_records = {}
     node.handover_y_offset_m = .065
     node.left_handover_y_offset_m = .063
@@ -491,3 +494,36 @@ def test_right_lost_grip_blocks_left_approach(monkeypatch):
         step(cls, n, sent, task)
     assert n.state == 'fault' and not n.place_actions
     assert not any(d['step'] == 'align_helper' for event, d in reports if event == 'place_step_sent')
+
+
+@pytest.mark.parametrize('first', [True, False])
+@pytest.mark.parametrize('result', ['completed', 'rejected', 'stale', 'missing'])
+def test_grasp_home_waits_for_vertical_lift(monkeypatch, first, result):
+    cls, n, sent, _ = mock_scene(monkeypatch, 'left', 'front')
+    if first:
+        step(cls, n, sent, 1)  # photo restoration completed
+    else:
+        n.post_grasp_targets = cls.final_cleanup_targets(n)
+        n.state = 'next'
+    sent.clear()
+    if result == 'stale':
+        n.body_pose_feedback = (n.body_pose_feedback[0], time.monotonic() - 1.)
+    elif result == 'missing':
+        n.body_pose_feedback = None
+    step(cls, n, sent, 2)
+    if result in ('missing', 'stale'):
+        assert n.state == 'fault' and not sent
+        return
+    assert n.state == 'waiting' and [name for name, _ in sent] == ['body_pose']
+    command = sent[0][1]
+    assert command.header.frame_id == 'body_base'
+    assert tuple(getattr(command.pose.position, k) for k in 'xyz') == pytest.approx((-.05, .02, .6))
+    assert tuple(getattr(command.pose.orientation, k) for k in 'xyzw') == (0., .6, 0., .8)
+    cls.on_control_status(n, NS(data=json.dumps(dict(state=result, task_id='lift'))))
+    if result == 'rejected':
+        assert not n.place_actions and not n.post_grasp_targets and len(sent) == 1
+        return
+    assert n.state == 'next'
+    step(cls, n, sent, 3)
+    assert [name for name, _ in sent] == ['body_pose', 'body_joints']
+    assert list(sent[-1][1].position) == [0.] * 6
