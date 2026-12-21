@@ -297,3 +297,18 @@ def test_returned_degree_vector_stays_inside_noninteger_controller_bound():
     assert result.success
     assert result.joints_deg[2]<=upper
     assert result.joints_deg[2]==upper
+
+
+def test_snapshot_computes_torso_fk_once(model, monkeypatch):
+    joints = [0., 27., -54., 27., 0., 10.]
+    reference = model.forward(joints)
+    original = model._fk
+    calls = []
+    def counted(q):
+        calls.append(q)
+        return original(q)
+    monkeypatch.setattr(model, '_fk', counted)
+    tip, bases = model.forward_with_arm_bases(joints)
+    assert len(calls) == 1 and tip == reference
+    for i in (0, 1):
+        assert np.array(bases[i]) == pytest.approx(np.array(reference) @ model._arm_mounts[i])

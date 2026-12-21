@@ -9,7 +9,8 @@ from test_architecture import graph,until
 @pytest.mark.parametrize('feasible',[True,False])
 def test_rank_before_execution_selects_better_later_pose_or_sends_nothing(graph,monkeypatch,feasible):
     g=graph;dims=[158.6,264.,264.,18.,87.]
-    monkeypatch.setattr(g.driver.body_geometry,'arm_bases_in_body',lambda body:[identity(),identity()])
+    monkeypatch.setattr(g.driver.body_geometry,'forward_with_arm_bases',
+                        lambda body: (g.driver.body_geometry.forward(body), [identity(),identity()]))
     g.robot.forward_kinematics=lambda arm,q:chain(q,dims)[0]
     ik_angles=[]
     def ik(arm,p):

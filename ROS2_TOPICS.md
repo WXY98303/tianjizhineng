@@ -412,3 +412,11 @@ scene在接近、进给、姿态重试及回退中保留同一position2_y_m；co
 仅供 scene 内部使用。右爪首次 128 故障时，scene 向 `/gento_driver/pause_left_j5`（std_msgs/String）发送正在执行的左臂调姿任务 ID。driver 使用 StopTraj 停止匹配的单臂关节轨迹，确认轨迹状态为 0、关节稳定 0.5 秒并恢复速度比例后，driver 和 control 发布 paused。原任务终止，后续运动使用新任务 ID。停止失败时走原急停，scene 在 2.5 秒内未收到匹配的暂停终态也请求急停。`/gento_driver/stop` 仍然锁定，不能触发续跑。
 
 左臂解除内撑后执行 align_j5 时，若正在外夹的右爪首次报告同一命令的 128 故障且已失能，scene 保留剩余步骤并请求暂停本段轨迹。确认左臂停稳、右爪清错并重新使能且零位有效后，检查双臂及躯干反馈和左爪释放状态，按 holder_clamp_m 自动复夹一次。新命令触发电流保持后，从实测 J5 角重新规划至原目标，随后重新内撑。不检查独立工件在位信号，沿用故障前工件位姿，遇阻也能触发保持，无法识别掉件或滑移。清错及反馈等待上限为故障后 6 秒，复夹上限 15 秒。急停、未确认暂停、超时、再次故障或复夹失败均中止，不自动复位机械臂。
+
+### 躯干直线轨迹耗时诊断
+
+多点躯干轨迹完成或在发送循环中发生故障时，查看 `/gento_driver/status` 的 `body_timing`，或轨迹诊断 JSON 的 `terminal[1].body_timing`。故障时驱动也打印 `Body timing task=...`。只在任务结束时汇总，沿用 50 Hz 发送及超过 100 ms 停止的规则。
+
+- `peak_ms` 是本任务各项独立峰值，不能相加。`previous_ms` 和 `current_ms` 分别为上一轮和当前轮已完成的计时项，单位毫秒。超时会在下发前触发，因此应先看当前轮的 `delay`、`tick_interval`、`sdk_lock_wait`，再看上一轮的 `tick_work` 和具体阶段。
+- `startup` 包含启动校验及首点发送。`tick_interval` 统计后续回调的入口间隔，`sdk_lock_wait` 记录进入 SDK 锁的等待，`tick_work` 为锁内发送循环耗时。入口间隔长而上一轮工作短时，还需结合系统调度与其他回调排查。
+- `send_point` 为 SDK 下发，`read_rt` 为实时读取，`arm_sample_and_fk` 含双臂采样校验与正解，`body_fk` 为躯干及双臂基座变换，`head_and_tracking` 为头部及跟踪数据，`read_states_and_sg` 含对象状态和控制器信息读取。其余阶段包括 `checks` 运行检查、`action_feedback` 动作反馈、`serialize` 编码及 `publish` 原始状态发布。

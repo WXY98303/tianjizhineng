@@ -19,7 +19,8 @@ def test_constrained_pose_pipeline_accepts_safe_and_never_uploads_unsafe(graph,m
     bases=[identity(),identity()]
     bases[0][1][3]=(magnitude-.03-(.0001 if profile else 0.))*1000.
     bases[1][1][3]=(-magnitude+.03+(.0001 if profile else 0.))*1000.
-    monkeypatch.setattr(g.driver.body_geometry,'arm_bases_in_body',lambda body:bases)
+    monkeypatch.setattr(g.driver.body_geometry,'forward_with_arm_bases',
+                        lambda body: (g.driver.body_geometry.forward(body), bases))
     monkeypatch.setattr(g.driver,'elbow_model',lambda a:dict(
         dimensions=dims,base=bases[a],scale=.001,body=[0.]*6))
     g.robot.forward_kinematics=lambda a,q:chain(q,dims)[0]
@@ -62,7 +63,8 @@ def test_constrained_pose_pipeline_accepts_safe_and_never_uploads_unsafe(graph,m
 @pytest.mark.parametrize('case',['endpoint','midpath'])
 def test_tool_tip_violation_never_uploads_even_with_safe_elbow(graph,monkeypatch,arm,case,profile):
     g=graph;dims=[158.6,264.,264.,18.,87.];bases=[identity(),identity()]
-    monkeypatch.setattr(g.driver.body_geometry,'arm_bases_in_body',lambda body:bases)
+    monkeypatch.setattr(g.driver.body_geometry,'forward_with_arm_bases',
+                        lambda body: (g.driver.body_geometry.forward(body), bases))
     monkeypatch.setattr(g.driver,'elbow_model',lambda a:dict(
         dimensions=dims,base=bases[a],scale=.001,body=[0.]*6))
     monkeypatch.setattr(g.hardware,'read_cartesian_rate_limits',lambda moving:{
@@ -97,7 +99,8 @@ def test_constrained_j7_joint_path_checked_before_upload(graph,monkeypatch,arm,c
     g=graph;dims=[158.6,264.,264.,18.,87.];bases=[identity(),identity()]
     sign=1. if arm==0 else -1.
     bases[arm][1][3]=sign*(280. if case=='elbow' else 200.)
-    monkeypatch.setattr(g.driver.body_geometry,'arm_bases_in_body',lambda body:bases)
+    monkeypatch.setattr(g.driver.body_geometry,'forward_with_arm_bases',
+                        lambda body: (g.driver.body_geometry.forward(body), bases))
     monkeypatch.setattr(g.driver,'elbow_model',lambda a:dict(
         dimensions=dims,base=bases[a],scale=.001,body=[0.]*6))
     if case == 'mid_tip':

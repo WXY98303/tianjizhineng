@@ -17,7 +17,7 @@ from std_msgs.msg import String,Empty
 from gento_interfaces.srv import DriverQuery
 from gento_interfaces.action import ExecuteTrajectory
 from gento_driver.engine import Engine
-from gento_driver.node import Bridge, body_point_due
+from gento_driver.node import Bridge, body_point_due, wire_json
 from gento_driver.conversions import JOINT_NAMES,BODY_JOINT_NAMES,HEAD_JOINT_NAMES
 from gento_driver.safety import validate_goal
 from gento_control.node import Control
@@ -524,7 +524,13 @@ def test_body_point_due_allows_up_to_100ms_delay():
         body_point_due(10., 50, 11.100001)
 
 
-def test_body_pose_streams_verified_line_points(graph):
+def test_wire_json_preserves_finite_values_and_cleans_invalid_telemetry():
+    assert json.loads(wire_json({'values': (1., 2.)})) == {'values': [1., 2.]}
+    assert json.loads(wire_json({'values': (math.inf, math.nan, -math.inf)})) == {'values': [None]*3}
+
+
+@pytest.mark.parametrize('stall', [False, True])
+def test_body_pose_streams_verified_line_points(graph, stall):
     from gento_driver.body_kinematics import LunaBodyKinematics,pose_error
     from gento_control.node import as_pose
     g=graph
@@ -535,7 +541,10 @@ def test_body_pose_streams_verified_line_points(graph):
     commanded=[]
     original=g.robot.runtime_set_joint_pos_cmd
     def capture(obj,q):
-        if obj==3:commanded.append(list(q))
+        if obj == 3:
+            commanded.append(list(q))
+            if stall and len(commanded) == 8:
+                time.sleep(.15)
         return original(obj,q)
     g.robot.runtime_set_joint_pos_cmd=capture
     publisher=g.client.create_publisher(PoseStamped,'/gento_control/body/target_pose',1)
@@ -546,6 +555,15 @@ def test_body_pose_streams_verified_line_points(graph):
     publisher.publish(message)
     until(lambda:len(commanded)>5,timeout=15.)
     until(lambda:not g.control.busy,timeout=15.)
+    if stall:
+        until(lambda: bool(list(g.path.glob('*.json'))))
+        record = json.loads(next(g.path.glob('*.json')).read_text())
+        assert g.driver.failed and len(commanded) == 8 and record['outcome'] == 'fault'
+        terminal = record['terminal'][1]
+        assert 'index=8' in terminal['reason']
+        assert terminal['body_timing']['previous_ms']['send_point'] >= 140
+        assert terminal['body_timing']['current_ms']['delay'] > 100
+        return
     assert not g.driver.failed
     assert len(commanded)>=50
     assert pose_error(model.forward(commanded[-1]),model.forward(goal))[0]<.1
@@ -554,6 +572,9 @@ def test_body_pose_streams_verified_line_points(graph):
     record=json.loads(next(g.path.glob('*.json')).read_text())
     assert record['outcome']=='completed'
     assert '3' in record['samples'][-1]['line_errors']
+    peaks = record['terminal'][1]['body_timing']['peak_ms']
+    assert {'send_point', 'tick_interval', 'read_rt', 'body_fk', 'read_states_and_sg',
+            'sdk_lock_wait', 'action_feedback', 'serialize', 'publish', 'tick_work'} <= peaks.keys()
 
 
 def test_body_pose_ptp_executes_endpoint_ik_without_line_constraint(graph):

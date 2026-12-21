@@ -44,7 +44,50 @@ def body_point_due(started, index, now):
     return now >= scheduled
 
 
+class BodyStreamTiming:
+    """Task-local, bounded timings. No per-point I/O on the command path."""
+
+    def __init__(self):
+        self.entered = None
+        self.current = {}
+        self.previous = {}
+        self.peaks = {}
+
+    def record(self, key, seconds):
+        ms = seconds * 1000.
+        self.current[key] = ms
+        if ms > self.peaks.get(key, -1.):
+            self.peaks[key] = ms
+
+    def begin(self, entered, locked, started):
+        self.previous, self.current = self.current, {}
+        self.record('sdk_lock_wait', locked - entered)
+        self.work_start = max(locked, started)
+        if entered < started:
+            # The first callback validates the plan before playback starts.
+            self.record('startup', started - locked)
+            return
+        if self.entered is not None:
+            self.record('tick_interval', entered - self.entered)
+        self.entered = entered
+
+    def mark(self, key):
+        now = time.monotonic()
+        self.record(key, now - self.last)
+        self.last = now
+
+    def summary(self):
+        return {name: {k: round(v, 3) for k, v in values.items()}
+                for name, values in [('peak_ms', self.peaks), ('previous_ms', self.previous),
+                                     ('current_ms', self.current)]}
+
+
 def wire_json(value):
+    # The common finite case needs no recursive Python copy.
+    try:
+        return json.dumps(value, allow_nan=False)
+    except ValueError:
+        pass
     # Preserve invalid controller telemetry as null in diagnostic JSON, not NaN tokens.
     def clean(item):
         if isinstance(item,float) and not math.isfinite(item):return None
@@ -142,26 +185,36 @@ class Bridge(Node):
         elif state in ('ready','running','completed','stopped'):self.get_logger().info(state)
         else:self.get_logger().debug(state)
 
-    def snapshot(self):
+    def snapshot(self, timing=None):
         data=self.engine.robot.get_rt_dict()
+        if timing:
+            timing.mark('read_rt')
         joints,matrices=self.engine.sample(data)
         body=self.engine.sample_body(data)
-        body_matrix=self.body_geometry.forward(body)
-        arm_bases_in_body=self.body_geometry.arm_bases_in_body(body)
+        if timing:
+            timing.mark('arm_sample_and_fk')
+        body_matrix, arm_bases_in_body = self.body_geometry.forward_with_arm_bases(body)
+        if timing:
+            timing.mark('body_fk')
         head=self.engine.sample_head(data)
         lines=self.active.get('lines',{}) if self.active else {}
         tracking=[tracking_sample(self.engine.robot,a,data['arms'][a]['fb'],joints[a],a in lines) for a in (0,1)]
+        if timing:
+            timing.mark('head_and_tracking')
         self.sequence+=1
         stamp=self.get_clock().now().to_msg()
         objects=[]
         for obj,source in ((0,data['arms'][0]),(1,data['arms'][1]),(3,data['body']),(2,data.get('head',{}))):
             objects.append({'object_id':obj,'state':self.engine.robot.current_state(obj),
                             'error_code':source.get('state',{}).get('err',0)})
+        controller = self.engine.robot.get_sg_dict()
+        if timing:
+            timing.mark('read_states_and_sg')
         return {'session_id':self.session,'sequence':self.sequence,'stamp':{'sec':stamp.sec,'nanosec':stamp.nanosec},
                 'joints':joints,'body':body,'body_matrix':body_matrix,
                 'arm_bases_in_body':arm_bases_in_body,
                 'head':head,'matrices':matrices,'objects':objects,'tracking':tracking,
-                'controller':self.engine.robot.get_sg_dict(), 'config':vars(self.c),
+                'controller':controller, 'config':vars(self.c),
                 'limits':getattr(self.engine,'limits',None),'body_limits':getattr(self.engine,'body_limits',None),
                 'head_limits':getattr(self.engine,'head_limits',None),
                 'active_task':self.active['goal'].task_id if self.active else None,
@@ -400,7 +453,9 @@ class Bridge(Node):
                 except Exception as stop_exc:reason+=f'; stop failed: {stop_exc}'
                 self.status('fault',task_id=active['goal'].task_id,reason=reason)
         if success:
-            self.status('completed',task_id=active['goal'].task_id,max_line_error_m=active['max_error'])
+            diagnostics = {'body_timing': active['timing'].summary()} if 'timing' in active else {}
+            self.status('completed', task_id=active['goal'].task_id,
+                        max_line_error_m=active['max_error'], **diagnostics)
         elif (details or {}).get('code') == 'left_j5_paused':
             self.status('paused', task_id=active['goal'].task_id)
         handle=active['handle']
@@ -451,8 +506,12 @@ class Bridge(Node):
                 self.active['body_goal_matrix']=self.body_geometry.forward(plans[3][-1])
                 if self.engine.robot.current_state(3)!=1: raise ValueError('Body not in POSITION')
                 self.engine.check_cancel()
+                first_send = time.monotonic()
                 self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,plans[3][0]),'Body position command')
-                if len(plans[3])>1:self.active['body_next_index']=1
+                if len(plans[3]) > 1:
+                    self.active['body_next_index'] = 1
+                    timing = self.active['timing'] = BodyStreamTiming()
+                    timing.record('send_point', time.monotonic() - first_send)
             else:
                 self.status('uploading',task_id=goal.task_id)
                 for arm,points in plans.items():
@@ -560,7 +619,10 @@ class Bridge(Node):
         self.stop_confirmed=True
 
     def tick(self):
+        entered = time.monotonic()
+        timing = None
         with self.sdk_lock:
+            locked = time.monotonic()
             try:
                 if self.stop_event.is_set():
                     self.emergency_stop()
@@ -587,12 +649,20 @@ class Bridge(Node):
                     active=self.active
                     points=active['plans'][3]
                     index=active['body_next_index']
-                    if index < len(points) and body_point_due(active['started'], index, time.monotonic()):
+                    timing = active['timing']
+                    timing.begin(entered, locked, active['started'])
+                    now = time.monotonic()
+                    if index < len(points):
+                        timing.record('delay', max(0., now - (active['started'] + index / 50.)))
+                    if index < len(points) and body_point_due(active['started'], index, now):
                         self.engine.check_cancel()
+                        sent_at = time.monotonic()
                         self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,points[index]),
                                             f'Body Cartesian point {index}')
+                        timing.record('send_point', time.monotonic() - sent_at)
                         active['body_next_index']=index+1
-                raw=self.snapshot()
+                    timing.last = time.monotonic()
+                raw = self.snapshot(timing) if timing else self.snapshot()
                 self.latest=raw
                 if self.active:
                     active=self.active
@@ -632,6 +702,8 @@ class Bridge(Node):
                                         reason+=f'; controller_command_line_error={commanded:.6f} m; max_joint_following_error={following:.4f} deg'
                                 raise RuntimeError(reason)
                     self.check_playback_ratios(raw)
+                    if timing:
+                        timing.mark('checks')
                     pausing = 'pause_requested' in active
                     if pausing:
                         done = self.pause_settled(active, raw)
@@ -648,9 +720,19 @@ class Bridge(Node):
                     elif self.active:
                         feedback=ExecuteTrajectory.Feedback(state='running',progress=-1.)
                         self.active['handle'].publish_feedback(feedback)
+                        if timing:
+                            timing.mark('action_feedback')
                 if time.monotonic()-self.last_publish>=1/self.c.publish_rate:
                     self.last_publish=time.monotonic()
-                    if self.context.ok(): self.raw_pub.publish(String(data=wire_json(raw)))
+                    if self.context.ok():
+                        message = String(data=wire_json(raw))
+                        if timing:
+                            timing.mark('serialize')
+                        self.raw_pub.publish(message)
+                        if timing:
+                            timing.mark('publish')
+                if timing:
+                    timing.record('tick_work', time.monotonic() - timing.work_start)
             except Exception as exc:
                 try:
                     if not self.stop_confirmed or self.engine.active:self.emergency_stop()
@@ -660,7 +742,10 @@ class Bridge(Node):
                     self.raw_pub.publish(String(data=wire_json(raw)))
                 task=self.active['goal'].task_id if self.active else None
                 if self.last_fault!=str(exc) or self.active:
-                    self.status('fault',task_id=task,reason=str(exc))
+                    diagnostics = {'body_timing': timing.summary()} if timing else {}
+                    self.status('fault', task_id=task, reason=str(exc), **diagnostics)
+                    if timing:
+                        self.get_logger().error(f'Body timing task={task} {diagnostics}')
                 self.last_fault=str(exc)
                 self.finish(False,str(exc))
                 # Keep servicing stop requests and collecting feedback while motion stays latched.

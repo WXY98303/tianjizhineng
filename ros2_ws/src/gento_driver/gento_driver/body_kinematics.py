@@ -192,11 +192,16 @@ class LunaBodyKinematics:
 
     def arm_bases_in_body(self, joints_deg):
         """T_body_base_SDK_base for each arm, in mm, from measured torso angles."""
+        return self.forward_with_arm_bases(joints_deg)[1]
+
+    def forward_with_arm_bases(self, joints_deg):
+        """Compute torso and both mounting frames from one measured sample."""
         if len(self._arm_mounts) != 2:
             raise ValueError("Arm mounting frames are missing from the Cord model")
         q = _array(joints_deg, (6,), "joints_deg")
         body_tip = self._fk(np.deg2rad(q))
-        return [(body_tip @ self._arm_mounts[arm]).tolist() for arm in (0, 1)]
+        return body_tip.tolist(), [(body_tip @ mount).tolist() for mount in
+                                   (self._arm_mounts[0], self._arm_mounts[1])]
 
     def inverse(self, target_pose, reference_joints_deg, *, position_only=False,
                 position_tolerance_mm=0.1, orientation_tolerance_deg=0.01,
