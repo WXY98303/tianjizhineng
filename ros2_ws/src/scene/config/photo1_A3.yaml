@@ -1,7 +1,7 @@
 # A3独立配置（仅Y越界高倾角正/背面）；专用参数统一使用a3_*。
-# 流程：高倾角预备位（arm_positions.json）→夹爪→T上方→下降到T→仅J7目标→pre/夹爪/body_photo复拍。
+# 流程：高倾角预备位（arm_positions_1216.json）→夹爪→T上方→下降到T→仅J7目标→pre/夹爪/body_photo复拍。
 # 仅Y越界高倾角A3；正面大圆内移、背面小圆筒，非普通八段。
-# 修改后重新启动scene生效；预设关节角及pre/body_photo位姿仍在arm_positions.json。
+# 修改后重新启动scene生效；拍照位见photo_position.yaml，其他预设见arm_positions_1216.json。
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:

@@ -1,0 +1,14 @@
+# 首拍、复拍和恢复共用此选择。重启 scene 后加载对应的 photo1_A1～A3 或 photo2_A1～A3。
+grasp_photo_preset: body_photo1
+
+positions:
+  # 编号 2，body_base 坐标系，位置单位 m，四元数 xyzw。抓取拍照使用直线运动。
+  "2":
+    name: body_photo1
+    body_pose:
+      position: [-0.05000, 0.0, 0.50]
+      orientation: [0.0, 0.38941332986322064, 0.0, 0.9210631132147452]
+  # 编号 17，按 body_joint_1 到 body_joint_6 排列，单位 rad。
+  "17":
+    name: body_photo2
+    body_joints: [0.0, 0.5898340207114837, -1.6861974969367615, 0.10906562495712564, 0.0, 0.0]

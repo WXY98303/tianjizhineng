@@ -9,8 +9,15 @@ from launch_ros.parameter_descriptions import ParameterValue
 def validate_flow_files(context):
     from pathlib import Path
     import yaml
+    from scene.arm_positions import PHOTO_PROFILES, load_photo_config
+    preset, _ = load_photo_config(LaunchConfiguration('photo_position_file').perform(context))
+    directory = Path(FindPackageShare('scene').perform(context)) / 'config'
+    for index in (1, 2, 3):
+        key = f'a{index}_config_file'
+        if not LaunchConfiguration(key).perform(context):
+            context.launch_configurations[key] = str(directory / f'{PHOTO_PROFILES[preset]}_A{index}.yaml')
     names = ('a1_config_file', 'a2_config_file', 'a3_config_file', 'place_config_file', 'transition_config_file')
-    seen = set()
+    seen = {'grasp_photo_preset', 'photo_position_file'}
     for name in names:
         path = Path(LaunchConfiguration(name).perform(context))
         if not path.is_file():
@@ -34,9 +41,11 @@ def generate_launch_description():
 
     return LaunchDescription([DeclareLaunchArgument(k, default_value=v)
                               for k, (v, _) in defaults.items()] + [
-        DeclareLaunchArgument('a1_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'A1.yaml'])),
-        DeclareLaunchArgument('a2_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'A2.yaml'])),
-        DeclareLaunchArgument('a3_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'A3.yaml'])),
+        DeclareLaunchArgument('photo_position_file', default_value=PathJoinSubstitution(
+            [FindPackageShare('scene'), 'config', 'photo_position.yaml'])),
+        DeclareLaunchArgument('a1_config_file', default_value=''),
+        DeclareLaunchArgument('a2_config_file', default_value=''),
+        DeclareLaunchArgument('a3_config_file', default_value=''),
         DeclareLaunchArgument('place_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'place.yaml'])),
         DeclareLaunchArgument('transition_config_file', default_value=PathJoinSubstitution([FindPackageShare('scene'), 'config', 'workpiece_transition.yaml'])),
         DeclareLaunchArgument('arm_positions_file',
@@ -66,6 +75,7 @@ def generate_launch_description():
                  LaunchConfiguration('a3_config_file'),
                  LaunchConfiguration('place_config_file'),
                  LaunchConfiguration('transition_config_file'), {
+                 'photo_position_file': LaunchConfiguration('photo_position_file'),
                  'arm_positions_file': LaunchConfiguration('arm_positions_file'),
                  'workpiece_range_file': LaunchConfiguration('workpiece_range_file'),
                  'mqtt_host': LaunchConfiguration('mqtt_host'),

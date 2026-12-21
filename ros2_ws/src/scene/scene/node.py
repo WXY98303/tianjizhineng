@@ -22,7 +22,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
-from .arm_positions import load_arm_positions
+from .arm_positions import load_arm_positions, load_photo_config
 from .transition import Alignment, handover_steps, other as opposite_arm
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
@@ -112,7 +112,8 @@ class VisionTargets(Node):
                                '[0.21863, -0.49051, -0.19696, -1.55473, -1.15677, -0.54807, -1.01652]')
         self.declare_parameter('handover_y_offset_m', .065)
         self.declare_parameter('left_handover_y_offset_m', .063)
-        self.declare_parameter('grasp_photo_preset', 'body_photo1')
+        self.declare_parameter('photo_position_file',
+                               str(Path(get_package_share_directory('scene')) / 'config' / 'photo_position.yaml'))
         self.declare_parameter('arm_positions_file',
                                str(Path(get_package_share_directory('scene')) / 'config' / 'arm_positions_1216.json'))
         self.declare_parameter('workpiece_range_file',
@@ -183,13 +184,11 @@ class VisionTargets(Node):
             self.left_post_grasp_joints = tuple(float(v) for v in joint_values)
         except (TypeError, ValueError) as exc:
             raise ValueError(f'Invalid left_post_grasp_joints: {exc}') from exc
-        self.arm_positions = load_arm_positions(self.get_parameter('arm_positions_file').value)
+        self.grasp_photo_preset, photos = load_photo_config(self.get_parameter('photo_position_file').value)
+        self.arm_positions = load_arm_positions(self.get_parameter('arm_positions_file').value, photos)
         self.workpiece_range = load_workpiece_range(self.get_parameter('workpiece_range_file').value)
         if any(('home', side) not in self.arm_positions for side in ('left', 'right')):
             raise ValueError('Arm positions must contain left and right home targets')
-        self.grasp_photo_preset = self.get_parameter('grasp_photo_preset').value
-        if self.grasp_photo_preset == 'body_photo1' and self.arm_positions.get(2) == 'body_photo':
-            self.grasp_photo_preset = 'body_photo'  # Legacy arm_positions.json
         self.grasp_photo_id = VisionTargets.arm_position_id(self.arm_positions, self.grasp_photo_preset)
         if self.grasp_photo_preset not in PHOTO_PRESETS or self.grasp_photo_id is None:
             raise ValueError(f'Invalid grasp photo preset: {self.grasp_photo_preset}')

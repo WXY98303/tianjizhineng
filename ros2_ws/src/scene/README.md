@@ -1,4 +1,6 @@
-当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用A3.yaml；专用参数统一使用a3_*，控制约束profile统一为a3_high_side。
+当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用photoN_A3.yaml；专用参数统一使用a3_*，控制约束profile统一为a3_high_side。
+
+config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_photo1（编号 2）加载 photo1_A1.yaml 至 photo1_A3.yaml，body_photo2（编号 17）加载 photo2_A1.yaml 至 photo2_A3.yaml。下文 photoN 中 N 为 1 或 2。
 
 ## 工件调姿和放置（2026-12-17）
 
@@ -24,22 +26,22 @@ A1、普通A2和仅Y越界高倾角A3的动作量已集中到`ros2_ws/src/scene/
 
 | 文件 | 配置内容 |
 | --- | --- |
-| `A1.yaml` | A1夹爪开度、J4抬升、遮挡回退抬高、进给重试上限、选优；共用interval、范围内倾角分界、躯干准备及交接参数仅在此定义 |
-| `A2.yaml` | 普通A2的直径、起点外退/高度、八点各段位移、首段选优、动作前及回pre后夹爪开度 |
-| `A3.yaml` | 越界倾角分界、正面高侧内移量、背面直径、专用X分界、接近/下降高度、J7目标及夹爪开度 |
+| `photoN_A1.yaml` | A1夹爪开度、J4抬升、遮挡回退抬高、进给重试上限、选优；共用interval、范围内倾角分界、躯干准备及交接参数仅在此定义 |
+| `photoN_A2.yaml` | 普通A2的直径、起点外退/高度、八点各段位移、首段选优、动作前及回pre后夹爪开度 |
+| `photoN_A3.yaml` | 越界倾角分界、正面高侧内移量、背面直径、专用X分界、接近/下降高度、J7目标及夹爪开度 |
 
-当前普通A2：E在高侧水平外1cm、低于高侧1.5cm；先到E上10cm→下降到E→拨8cm→上10cm→前4cm→下8cm→回6cm→上10cm。越界A3：到目标上3cm→下降到目标→仅J7到0；A1默认夹爪20mm、抓后J4增加0.25rad。所有距离用m，关节角用rad，倾角用度，等待用秒；每个配置项旁有中文用途说明。A2/A3的直径、动作及J6幅值独立配置；躯干平移距离仍共用A1.yaml。
+当前普通A2：E在高侧水平外1cm、低于高侧1.5cm；先到E上10cm→下降到E→拨8cm→上10cm→前4cm→下8cm→回6cm→上10cm。越界A3：到目标上3cm→下降到目标→仅J7到0；A1默认夹爪20mm、抓后J4增加0.25rad。所有距离用m，关节角用rad，倾角用度，等待用秒；每个配置项旁有中文用途说明。A2/A3的直径、动作及J6幅值独立配置；躯干平移距离仍共用photoN_A1.yaml。
 
-修改YAML并重新启动scene后生效；使用安装目录启动时先构建/部署以更新配置。原`interval:=...`、`grasp_tilt_threshold_deg:=...`、`a2_*:=...`、`body_x_*:=...`等已迁移动作参数的launch覆盖方式已移除；要临时换一套配置，使用`a1_config_file:=/绝对路径/A1.yaml`、`a2_config_file:=/绝对路径/A2.yaml`、`a3_config_file:=/绝对路径/A3.yaml`。同一参数只定义一次；文件缺失、为空、格式不符或三个文件间参数重复时拒绝启动。
+修改YAML并重新启动scene后生效；使用安装目录启动时先构建/部署以更新配置。原`interval:=...`、`grasp_tilt_threshold_deg:=...`、`a2_*:=...`、`body_x_*:=...`等已迁移动作参数的launch覆盖方式已移除；要临时换一套配置，使用`a1_config_file:=/绝对路径/photoN_A1.yaml`、`a2_config_file:=/绝对路径/photoN_A2.yaml`、`a3_config_file:=/绝对路径/photoN_A3.yaml`。同一参数只定义一次；文件缺失、为空、格式不符或三个文件间参数重复时拒绝启动。
 
-启动方式仍为`run_all_first.sh`/`run_all_second.sh`，独立启动仍用`ros2 launch scene scene.launch.py`。launch保留配置文件路径、MQTT/HTTP、dry_run、状态发布、工具标定等通用入口。动作顺序和PTP/直线模式仍由状态机定义；pre/body_photo/outside预设关节角仍在arm_positions_1216.json，矩形范围仍在workpieceRange.yaml。硬件关节/速度/加速度保护和既有肘部/尖端Y安全检查没有改成可关闭开关，仍按原逻辑执行；YAML不代表完整护栏碰撞模型。
+启动方式仍为`run_all_first.sh`/`run_all_second.sh`，独立启动仍用`ros2 launch scene scene.launch.py`。launch保留配置文件路径、MQTT/HTTP、dry_run、状态发布、工具标定等通用入口。动作顺序和PTP/直线模式仍由状态机定义；拍照位见photo_position.yaml，pre/outside预设见arm_positions_1216.json，矩形范围仍在workpieceRange.yaml。硬件关节/速度/加速度保护和既有肘部/尖端Y安全检查没有改成可关闭开关，仍按原逻辑执行；YAML不代表完整护栏碰撞模型。
 
 # scene: MQTT 视觉目标到双臂位姿命令
 
 原始MQTT日志与越界倾角参数（2026-12-10，本地修改尚未部署）
 scene收到已订阅的抓取/放置话题时，在retain、标签、忙状态和拍照门控过滤前记录INFO mqtt_target_received。字段包含received_unix_ns（接收时Unix纳秒）、topic、retain、qos、scene_state及payload（原始UTF-8字符串，保留全部position1/position2/orientation数值、空白及格式）。以单行JSON转义换行/引号；非UTF-8字节记payload=null、payload_base64供精确恢复。记录收到不代表入队/执行，原有retained拒绝和门控不变；ROS日志按原配置保存。
-A3.yaml参数outside_grasp_tilt_threshold_deg，当前40.0°、有效范围(0,90]。仅Y越界且X范围内时，α≤该参数并满足原始+Z投影方位角条件才走特殊A1；无遮挡正/背面α>该参数走高倾角A2，等于归低倾角侧。A1方位角区间仍为负Y[182,358]、正Y[2,178]，不满足的低倾角目标保持原忽略规则；遮挡越界行为不扩展。范围内分流仍用grasp_tilt_threshold_deg，不受此参数影响。outside_y_a1_routed/outside_y_a3_routed日志增加tilt_threshold_deg，以便确认运行值。
-修改A3.yaml中的outside_grasp_tilt_threshold_deg后需更新安装配置并重新启动。
+photoN_A3.yaml参数outside_grasp_tilt_threshold_deg，当前40.0°、有效范围(0,90]。仅Y越界且X范围内时，α≤该参数并满足原始+Z投影方位角条件才走特殊A1；无遮挡正/背面α>该参数走高倾角A2，等于归低倾角侧。A1方位角区间仍为负Y[182,358]、正Y[2,178]，不满足的低倾角目标保持原忽略规则；遮挡越界行为不扩展。范围内分流仍用grasp_tilt_threshold_deg，不受此参数影响。outside_y_a1_routed/outside_y_a3_routed日志增加tilt_threshold_deg，以便确认运行值。
+修改photoN_A3.yaml中的outside_grasp_tilt_threshold_deg后需更新安装配置并重新启动。
 
 
 A1候选选优计算提速（2026-12-10，本地修改尚未部署）
@@ -108,7 +110,7 @@ a1_rank_candidates=false恢复顺序尝试；allow_tool_z_rotation=false保持�
 仅Y越界A1例外（2026-12-09，优先于其余越界忽略/75°规则）：
 以原始position2检查：X在workpieceRange.yaml范围内（含边界），Y严格越出对应边界，工件较小倾角α≤45°。
 方位角θ使用原始工件局部+Z轴的XOY投影：θ=atan2(ny,nx) mod 360°，+X为0°、朝+Y逆时针增加；不要将朝下法线翻转后再计算θ。
-Y<0且Y<y_min时要求θ≥178°或θ≤2°（镜像正Y配置）；Y>0且Y>y_max时要求θ≥358°或θ≤182°（A1.yaml当前配置−2°～182°）。角度边界均包含；水平投影退化时不启用例外。
+Y<0且Y<y_min时要求θ≥178°或θ≤2°（镜像正Y配置）；Y>0且Y>y_max时要求θ≥358°或θ≤182°（photoN_A1.yaml当前配置−2°～182°）。角度边界均包含；水平投影退化时不启用例外。
 满足条件的四类正背面/遮挡标签走A1，首次仍按position1.Y选同侧臂（Y<0右、Y>0左），保留第二件可操作臂/Y超限发no等待、首件背面先交接及遮挡释放复拍规则。
 仅此例外的接近position1、position1到position2、抓取/遮挡回退启用肘部约束：左侧第4关节旋转中心在body_base下Y≤position2.y−0.03m，右侧Y≥position2.y+0.03m。
 动态边界始终取本条原始MQTT的position2.y（body_base，单位m），接近、进给、重试及回退共用；不取position1、法兰补偿目标或回退点的Y。该分支缺少有效非全零position2时拒绝执行，不再使用固定28cm兜底。
@@ -233,7 +235,7 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 修改配置后重新启动 scene；也可用 `arm_positions_file:=/绝对路径/arm_positions_1216.json`
 指定另一份文件。通过 `/scene/arm_position`（`std_msgs/msg/Int8`）发送编号；
 双臂关节姿态作为同一个任务发送，左右臂使用同一轨迹时间线；躯干位姿直接发送到
-`/gento_control/body/target_pose`，`body_pose_ptp` 发到 `/gento_control/body/target_pose_ptp`；编号 2 的 `body_photo` 例外，按配置位姿发到 `/gento_control/body/target_pose` 走直线。若此时 J6 偏离 0 超过 0.01 rad，先按最新反馈将 J4 增加 0.15 rad，再执行位姿目标。躯干关节预设发送到 `/gento_control/body/target_joints`。任一步失败即停止。
+`/gento_control/body/target_pose`，`body_pose_ptp` 发到 `/gento_control/body/target_pose_ptp`；编号 2 的 `body_photo1`，按配置位姿发到 `/gento_control/body/target_pose` 走直线。若此时 J6 偏离 0 超过 0.01 rad，先按最新反馈将 J4 增加 0.15 rad，再执行位姿目标。躯干关节预设发送到 `/gento_control/body/target_joints`。任一步失败即停止。
 此功能仅在 `dry_run:=false` 且 scene 和控制节点空闲时执行。例如：
 
 ```bash
@@ -309,7 +311,7 @@ ros2 service call /scene/car_retry std_srvs/srv/Trigger '{}'
 
 站点名称大小写：scene 内部使用 S1～S6 逻辑编号，HTTP 客户端从 /ready 的 stations 匹配实际名称，并按服务端原样发送 /goto。例如服务端公布 S1～S6 时发送 S6，统一发送大写 S6；同站点复查也保留实际名称。ready=false 时继续等待并记录原因（如操作员正在手动接管），不会发送 /goto。
 
-调整 A1/A2 阈值（单位度）：修改config/A1.yaml中的grasp_tilt_threshold_deg，更新安装配置后重启。`dry_run:=true` 记录分流、α 和 A2 夹爪目标序列，不发送运动或夹爪命令。
+调整 A1/A2 阈值（单位度）：修改config/photoN_A1.yaml中的grasp_tilt_threshold_deg，更新安装配置后重启。`dry_run:=true` 记录分流、α 和 A2 夹爪目标序列，不发送运动或夹爪命令。
 
 测试配置：grasp_require_s6_ready 默认 false，grasp 跳过 /ready 的 S6 检查，直接进入原夹爪闭合及拍照准备；正式运行设为 true 恢复 ready=true 且 currentStation=S6 检查。空闲、持件、控制器及订阅者检查保留。
 
@@ -357,7 +359,7 @@ A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操�
 普通A2首段选优：a2_rank_candidates默认true且allow_tool_z_rotation=true时，仅在第1段“到起点上方10cm悬停点”下发前，比较最多24个工具局部Z朝向对应的完整PTP接近轨迹。保留原逆解、关节限位及速度/加速度检查，按该段累计归一化关节变化量最小者优先，并列优先绝对绕Z角更小者；候选间搜索预算45秒。第2～8段不预规划参与评分，保持首段选定朝向，从实际反馈逐段求解，通过原安全检查即可执行。
 无可行首段时按原规则回pre/body_photo，完成后发送no并继续等待合法MQTT目标；首段成功不保证后七段均可解。控制接口复用target_pose_a1_ranked及a1_choice，rank_flow=A2区分普通A2，a2_rank_scope=approach_only；日志a2_candidate_selected记录选择。未新增肘部/尖端Y限制或护栏碰撞模型，越界高倾角分支不变；禁用a2_rank_candidates或allow_tool_z_rotation后沿用原流程。
 
-中央区域方位过滤：首件/第二件在运动及背面交接前，按实际抓取臂检查原始MQTT局部+Z的XY投影方位角（+X=0°、朝+Y逆时针）。A1取position1.Y，A2/A3取position2.Y；central_grasp_y_min_m < Y < central_grasp_y_max_m（默认−0.05～+0.05m，严格边界）且落在该臂central_grasp_{left,right}_heading_min/max_deg内时忽略（左默认[0,180]°、右[180,360]°，含端点，0=360）。参数统一在A1.yaml；XY投影为零时不触发。命中记录central_heading_ignored，向现有waitingforphoto话题发送非retained纯文本no，保留拍照许可、等待阶段及持件计数，继续等待合法目标，不进入交接或运动；发布失败沿用fault处理。
+中央区域方位过滤：首件/第二件在运动及背面交接前，按实际抓取臂检查原始MQTT局部+Z的XY投影方位角（+X=0°、朝+Y逆时针）。A1取position1.Y，A2/A3取position2.Y；central_grasp_y_min_m < Y < central_grasp_y_max_m（默认−0.05～+0.05m，严格边界）且落在该臂central_grasp_{left,right}_heading_min/max_deg内时忽略（左默认[0,180]°、右[180,360]°，含端点，0=360）。参数统一在photoN_A1.yaml；XY投影为零时不触发。命中记录central_heading_ignored，向现有waitingforphoto话题发送非retained纯文本no，保留拍照许可、等待阶段及持件计数，继续等待合法目标，不进入交接或运动；发布失败沿用fault处理。
 
 自动循环：发送一次 `/scene/start` 的 `start` 后，S6 的匹配 arrived 自动调用原有 grasp 入口（保留 grasp_require_s6_ready 配置及 /ready 检查）；抓取收尾后到放置站自动调用 place，全部工件放置并完成躯干/双臂回位后自动再次 start 返回 S6。无需重复手动 grasp/place/start，也不通过 shell 再发布命令。完整抓取消息 {label: no, position1: no, position2: no, orientation: no} 在有效拍照等待时：仍持件则保留/启用循环，放完剩余工件并回位后返回S6重新grasp拍照确认，合法目标继续原抓取流程；空手收到全no才关闭循环并执行end。普通越界/方位过滤发送的 no 不结束循环。坑位继续累计，沿用8坑容量限制，满位停止并记录auto_cycle_capacity_reached；错误/导航失败沿用停止或人工重试，不自动重试运动。单独手动grasp/place通常不启用循环；持件收到全no时会启用放完返回S6确认流程。空闲时接受end关闭循环。
 

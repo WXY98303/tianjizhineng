@@ -1,6 +1,6 @@
 # 八点：E上悬停→下降到E→向低侧拨动→上升→前进→下降→回拨→上升；结束pre/夹爪/body_photo。
 # 范围内普通A2八点参数；位移均在body_base中，点间PTP/直线模式保持。
-# 修改后重新启动scene生效；预设关节角及pre/body_photo位姿仍在arm_positions.json。
+# 修改后重新启动scene生效；拍照位见photo_position.yaml，其他预设见arm_positions_1216.json。
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:

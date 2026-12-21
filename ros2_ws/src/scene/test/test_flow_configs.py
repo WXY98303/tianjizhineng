@@ -15,14 +15,15 @@ def config(name):
     return yaml.safe_load((ROOT/'config'/name).read_text())['scene_vision_targets']['ros__parameters']
 
 
-def test_flow_files_are_unique_declared_and_not_shadowed_by_launch():
+@pytest.mark.parametrize('profile', ['photo1', 'photo2'])
+def test_flow_files_are_unique_declared_and_not_shadowed_by_launch(profile):
     tree=ast.parse((ROOT/'scene'/'node.py').read_text())
     declared={n.args[0].value for n in ast.walk(tree) if isinstance(n,ast.Call)
               and isinstance(n.func,ast.Attribute) and n.func.attr=='declare_parameter'
               and n.args and isinstance(n.args[0],ast.Constant)} | set(ACTION_PARAMETERS)
     launch=(ROOT/'launch'/'scene.launch.py').read_text()
     combined={}
-    for name in ['A1.yaml','A2.yaml','A3.yaml','place.yaml']:
+    for name in [f'{profile}_A{i}.yaml' for i in (1, 2, 3)] + ['place.yaml']:
         values=config(name)
         assert not set(values)&set(combined)
         assert set(values)<=declared
@@ -33,7 +34,7 @@ def test_flow_files_are_unique_declared_and_not_shadowed_by_launch():
     assert not explicit & set(combined)
     assert combined['grasp_tilt_threshold_deg']==25.
     assert combined['outside_grasp_tilt_threshold_deg']==40.
-    assert combined['body_x_forward_threshold_m']==.82
+    assert combined['body_x_forward_threshold_m']==.86
     assert combined['a3_body_x_mid_threshold_m']==.73
     assert combined['body_j6_y_min_m']==-.15
     for name,value in combined.items():
@@ -61,7 +62,7 @@ def test_action_parameter_declarations_consume_overrides():
 @pytest.mark.parametrize('side',['left','right'])
 def test_nondefault_a2_actions_change_all_eight_points(monkeypatch,side):
     node,scene,sent,reports=make_scene(monkeypatch,side)
-    for key,value in config('A2.yaml').items():setattr(scene,key,value)
+    for key,value in config('photo1_A2.yaml').items():setattr(scene,key,value)
     scene.a2_hover_height_m=.13
     scene.a2_lift_height_m=.12
     scene.a2_forward_distance_m=.03

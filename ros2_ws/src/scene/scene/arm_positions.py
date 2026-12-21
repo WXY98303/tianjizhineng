@@ -1,13 +1,46 @@
-"""Load named two-arm joint presets from a JSON configuration file."""
+"""Load arm presets and the two grasp photo targets."""
 import json
 import math
 from pathlib import Path
 
+import yaml
 
-def load_arm_positions(path):
+
+PHOTO_PROFILES = {'body_photo1': 'photo1', 'body_photo2': 'photo2'}
+
+
+def load_photo_config(path):
+    config = yaml.safe_load(Path(path).expanduser().read_text(encoding='utf-8'))
+    if not isinstance(config, dict) or config.get('grasp_photo_preset') not in PHOTO_PROFILES:
+        raise ValueError('grasp_photo_preset must be body_photo1 or body_photo2')
+    positions = config.get('positions')
+    if not isinstance(positions, dict):
+        raise ValueError('Missing photo positions')
+    if len(positions) != 2:
+        raise ValueError("Expected exactly two photo positions")
+    positions = {str(key): value for key, value in positions.items()}
+    if set(positions) != {'2', '17'}:
+        raise ValueError('Expected photo position IDs 2 and 17')
+    for key, name in [('2', 'body_photo1'), ('17', 'body_photo2')]:
+        item = positions[key]
+        if (not isinstance(item, dict) or item.get('name') != name or
+                not {'body_pose', 'body_pose_ptp', 'body_joints'}.intersection(item)):
+            raise ValueError(f'Expected {name} body target at ID {key}')
+    return config['grasp_photo_preset'], positions
+
+
+def load_arm_positions(path, photo_positions=None):
     data = json.loads(Path(path).expanduser().read_text(encoding='utf-8'))
     if not isinstance(data, dict) or not data:
         raise ValueError('arm positions must be a nonempty object')
+    if photo_positions is None and Path(path).name == 'arm_positions_1216.json':
+        _, photo_positions = load_photo_config(Path(path).with_name('photo_position.yaml'))
+    for key, item in (photo_positions or {}).items():
+        # Older preset files embedded the photo targets at these same IDs.
+        allowed = {item['name'], 'body_photo'} if key == '2' else {item['name']}
+        if key in data and (not isinstance(data[key], dict) or data[key].get('name') not in allowed):
+            raise ValueError(f'Photo position ID {key} conflicts with arm preset')
+        data[key] = item
     names, positions = set(), {}
     for key, item in data.items():
         try:

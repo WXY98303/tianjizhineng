@@ -8,8 +8,8 @@
 
 - ROS 2 Humble 工作区在 `ros2_ws/`；主要包为 `gento_driver`（SDK 桥接）、`gento_control`（运动控制与逆解）、`gento_feedback`、`scene`（MQTT 抓取流程）、`gripper`。
 - 项目总览见 `README.md`、`ros2_ws/README.md`；话题见 `ROS2_TOPICS.md`；场景细节见 `ros2_ws/src/scene/README.md`。
-- **以代码为实际行为依据**：场景状态机在 `ros2_ws/src/scene/scene/node.py`，动作参数在 `ros2_ws/src/scene/config/A1.yaml`、`A2.yaml`、`A3.yaml`（launch仅加载文件及通用入口），预设关节角和位姿在 `ros2_ws/src/scene/config/arm_positions_1216.json`。`抓取流程2.0.txt` 与 `抓取流程2.0.mmd` 是当前抓取流程说明，`放置流程.txt` 是当前放置流程说明；修改流程时同步更新。`抓取流程.txt` 是较早版本，可能过时。
-- `ros2_ws/run_all_first.sh` 用于夹爪重新标零后启动；`ros2_ws/run_all_second.sh` 沿用同一上电周期的零位。二者共用 `ros2_ws/scripts/run_all_common.sh`，由 `dual_arm.launch.py` 包含 `scene.launch.py`，场景动作默认参数以config/A1.yaml、A2.yaml、A3.yaml为准。`/scene/start` 的 `start` 启用自动循环并通过 HTTP 请求S6；到站自动调用 `grasp`，或已在S6时直接发送 `grasp`；测试配置grasp_require_s6_ready默认false，跳过到站检查；正式运行设true后每次异步GET /ready确认ready=true及currentStation=S6，不依赖start历史，通过后才同时向两夹爪发 0 mm，双方到位后双臂到 `pre`、躯干到 `body_photo`，随后向 MQTT `waitingforphoto` 发送 `grasp` 并等待首件目标。
+- **以代码为实际行为依据**：场景状态机在 `ros2_ws/src/scene/scene/node.py`，拍照位见 `config/photo_position.yaml`，动作参数见 `photo{1,2}_A{1,2,3}.yaml`，预设关节角和位姿在 `ros2_ws/src/scene/config/arm_positions_1216.json`。`抓取流程2.0.txt` 与 `抓取流程2.0.mmd` 是当前抓取流程说明，`放置流程.txt` 是当前放置流程说明；修改流程时同步更新。`抓取流程.txt` 是较早版本，可能过时。
+- `ros2_ws/run_all_first.sh` 用于夹爪重新标零后启动；`ros2_ws/run_all_second.sh` 沿用同一上电周期的零位。二者共用 `ros2_ws/scripts/run_all_common.sh`，由 `dual_arm.launch.py` 包含 `scene.launch.py`，场景动作默认参数以所选拍照位对应的三份 YAML为准。`/scene/start` 的 `start` 启用自动循环并通过 HTTP 请求S6；到站自动调用 `grasp`，或已在S6时直接发送 `grasp`；测试配置grasp_require_s6_ready默认false，跳过到站检查；正式运行设true后每次异步GET /ready确认ready=true及currentStation=S6，不依赖start历史，通过后才同时向两夹爪发 0 mm，双方到位后双臂到 `pre`、躯干到 `body_photo`，随后向 MQTT `waitingforphoto` 发送 `grasp` 并等待首件目标。
 - `/scene/start` 的 `end` 命令要求 scene 空闲且无附着工件：躯干六轴到 `body_home`，双臂同步到 `home`，然后向两个夹爪同时发出 0 mm 目标并等待双方反馈。
 
 ## 当前抓取流程要点
@@ -48,9 +48,13 @@
 
 ## 最近交接记录
 
+### 2026-12-21：拍照配置拆分
+
+- 两个拍照位和选择移至 photo_position.yaml，按选择加载 photo1 或 photo2 的三份动作参数。构建和两组启动配置解析通过，提交版1072通过，工作区编号16差异8项失败。未部署、未实测。
+
 ### 2026-12-21：双拍照位
 
-- 原body_photo改为body_photo1（2），新增body_photo2（17，用户六轴反馈）。A1.yaml的grasp_photo_preset默认前者，首拍、复拍、恢复共用选择，流程暂同。scene构建通过，1062通过，原有编号16和躯干阈值9项失败。未部署tianji，第二位待实测。
+- 原body_photo改为body_photo1（2），新增body_photo2（17，用户六轴反馈）。photo_position.yaml的grasp_photo_preset默认前者，首拍、复拍、恢复共用选择，流程暂同。scene构建通过，1062通过，原有编号16和躯干阈值9项失败。未部署tianji，第二位待实测。
 
 ### 2026-12-21：减少夹爪日志
 
