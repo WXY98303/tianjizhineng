@@ -963,7 +963,12 @@ def test_arm_position_single_arm_preset_uses_its_own_joint_topic(monkeypatch):
     assert sent[0][1].position == [1.] * 7
 
 
-def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monkeypatch):
+@pytest.mark.parametrize('photo_id', [2, 17])
+def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monkeypatch, photo_id):
+    from pathlib import Path
+    from scene.arm_positions import load_arm_positions
+    presets = load_arm_positions(Path(__file__).parents[1] / 'config/arm_positions_1216.json')
+    assert presets[photo_id] == ('body_photo1' if photo_id == 2 else 'body_photo2')
     VisionTargets = import_scene_node(monkeypatch)
     sent, reports, gripper_sent = [], [], []
     photo_requests = Mock()
@@ -979,9 +984,8 @@ def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monke
         gripper_publishers={side: gripper_publisher(side) for side in ('left', 'right')},
         dual_joint_publisher=publisher,
         body_pose_publisher=publisher,
-        arm_positions={1: 'pre', 2: 'body_photo',
-                       ('pre', 'left'): (1.,) * 7, ('pre', 'right'): (2.,) * 7,
-                       ('body_photo', 'body_pose_ptp'): ((-.05, 0., .6), (0., 0., 0., 1.))},
+        body_joint_publisher=publisher, grasp_photo_id=photo_id,
+        grasp_photo_preset=presets[photo_id], arm_positions=presets,
         current_body_joints=lambda: (0.,) * 6,
         get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: object())),
         report=lambda state, **details: reports.append((state, details)),
@@ -1001,13 +1005,22 @@ def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monke
     VisionTargets.on_gripper_state(scene, 'left', feedback)
     assert gripper_sent == [('left', 0, 0.), ('right', 0, 0.)] and not sent
     VisionTargets.on_gripper_state(scene, 'right', feedback)
-    assert len(sent) == 1 and sent[0].position == [1.] * 7 + [2.] * 7
+    assert len(sent) == 1 and sent[0].position == list(presets['pre', 'left'] + presets['pre', 'right'])
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'pre-task'})))
     assert scene.state == 'next' and scene.start_sequence_stage == 'body_photo'
     scene.next_at = 0.
     VisionTargets.tick(scene)
-    assert len(sent) == 2 and sent[1].pose.position.x == pytest.approx(-.05)
+    photo_requests.publish.assert_not_called()
+    assert len(sent) == 2
+    restore = VisionTargets.photo_target(scene, 'body_photo_restore')
+    if photo_id == 2:
+        assert sent[1].pose.position.x == pytest.approx(-.05)
+        assert restore[1:] == ('body_pose', *presets['body_photo1', 'body_pose_ptp'])
+    else:
+        joints = (0., 0.5898340207114837, -1.6861974969367615, 0.10906562495712564, 0., 0.)
+        assert tuple(sent[1].position) == joints
+        assert restore[1:] == ('body_joints', joints, None)
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'photo-task'})))
     assert scene.state == 'idle' and scene.start_sequence_stage is None

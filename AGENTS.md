@@ -24,7 +24,7 @@
 - `run_all_*` 与单独 `scripts/run_scene.sh` 启动时，scene 默认均订阅 MQTT `vs/workpiece/6d_pose`。处理非 retained 的 `无遮挡正面`、`无遮挡背面`，以及范围内的 `有遮挡正面`、`有遮挡背面`；忽略 `竖直`；`position2.X/Y` 按 `config/workpieceRange.yaml`（含边界）分流：越界先判断仅Y越界A1/A2例外，其余四类标签任意有效倾角均忽略并向waitingforphoto发送非retained纯文本no，不运动、不发送grasp，保持等待与持件计数；第一条、第二条及 A2 复拍均检查。自动抓取须有有效 `position1`、`position2`。
 - 目标范围检查后，以 MQTT 工件局部 Z 在 `body_base` 中与世界 Z 的较小夹角 α（0°～90°，朝上/下均视为平放）分流；`grasp_tilt_threshold_deg` 在 scene launch 默认 20.0°。正常标签范围内且 α<阈值为 A1，范围内 α≥阈值为普通 A2，越界保留仅Y越界A1/A2例外，其余忽略并发送no，日志记录 flow 和 tilt_deg。A2 沿用本轮选臂、第二件跳过与背面首件先交接规则，要求有效 position2；普通A2保留J6左−0.5/右+0.5及其他五轴保持的准备和position2.X前移规则；改0mm闭合，从162mm圆形工件高侧边沿外20mm、圆心上方40mm高度水平向低侧拨动150mm，完成后直接J4+0.25/pre/夹爪0/body_photo复拍。A2 不附着、不计数；保留已有工件及第一/第二件等待阶段，可连续 A2，直至新目标走 A1。
 - 第一次按 `position1.Y≥0` 选左臂，否则选右臂。`pre` 由 `arm_positions_1216.json` 配置；转躯干 J6 前不再额外发送双臂 J1 目标，第二次需要大角度转腰的目标发no并继续等待合法MQTT。`-0.10≤Y≤0.10 m` 首次抓取只将躯干 J6 送到左 `-0.5`／右 `+0.5 rad` 绝对目标；小角度幅值由 `scene.launch.py` 的 `body_j6_small_turn_rad` 配置，第二次右臂抓取 Y≥0.05 m 或左臂抓取 Y<-0.05 m 时发no继续等待，不进入抓取；背面首件在交接前过滤，合法目标才交接。Y 外边界由 `body_j6_y_min_m`／`body_j6_y_max_m` 配置。A1按原始 `position1.X`，A2按原始 `position2.X`，共用body_x_*参数：`X≤0.53 m` 躯干沿 body_base X 后移 `0.20 m`；`X≥body_x_forward_threshold_m`（当前 scene launch 为 0.82 m）前移 `0.25 m`；`0.70 m≤X<body_x_forward_threshold_m` 时不论 Y 均前移 `0.10 m`，中间区间阈值与距离由 `body_x_mid_*` 参数配置；X 分界分别由 `body_x_backward_threshold_m`／`body_x_forward_threshold_m` 配置，实际值以 `scene.launch.py` 为准。
-- A1 中 `position1` 到 `position2` 后直接张开已使能的抓取侧夹爪到 20 mm 或满足电流保持条件、自动附着并回退。回退到 `position1` 后不额外发送抓取臂 J1 目标，直接按最新反馈将躯干 J4 增加 `0.25 rad`，再到 `pre`；第一次必须回 `body_photo`（恢复 `body_photo` 走 `/gento_control/body/target_pose` 直线轨迹）。
+- A1 中 `position1` 到 `position2` 后直接张开已使能的抓取侧夹爪到 20 mm 或满足电流保持条件、自动附着并回退。回退到 `position1` 后不额外发送抓取臂 J1 目标，直接按最新反馈将躯干 J4 增加 `0.25 rad`，再到 `pre`；第一次必须回 `body_photo`（恢复 `body_photo1` 走 `/gento_control/body/target_pose` 直线轨迹）。
 - 默认开启调姿时首件背面先交接，正面直接调姿，完成后回 body_photo 请求第二件。首件先放，腾出另一臂再处理第二件。关闭调姿时沿用原流程。
 - 自动抓取最终收尾时躯干六轴回零、双臂到 `home`，夹爪保持当前开度。`/scene/status` 为 `std_msgs/msg/String`，其 `data` 是 JSON，默认以 2 Hz（`status_publish_rate_hz:=2.0`）持续发布，状态变化时也会立即发布：`state` 为 `running`／`scrap_success`／`failed`，附带 `workpieces: {left, right}`（值为 `front`/`back`/`null`）；双臂到 `home` 后，两件均抓取发 `scrap_success`、`completed_grasps=2`，第二件跳过发 `scrap_success`、`completed_grasps=1`，错误用 `failed` 和 `reason`；`event` 不再发布，具体步骤见 scene 节点日志。状态表示程序流程，不证明实物抓牢。
 
@@ -47,6 +47,10 @@
 - 用户通常用中文交流。变更后说明改了什么、怎样验证、是否部署；没有实测就明确写未实测。
 
 ## 最近交接记录
+
+### 2026-12-21：双拍照位
+
+- 原body_photo改为body_photo1（2），新增body_photo2（17，用户六轴反馈）。A1.yaml的grasp_photo_preset默认前者，首拍、复拍、恢复共用选择，流程暂同。scene构建通过，1062通过，原有编号16和躯干阈值9项失败。未部署tianji，第二位待实测。
 
 ### 2026-12-21：减少夹爪日志
 
@@ -166,10 +170,9 @@
 - 用户要求第二件超抓取范围不再跳过收尾。左右臂原Y阈值不变；A1用position1.Y、A2/A3用position2.Y，在交接/运动及门控消耗前过滤，waitingforphoto发送非retained纯文本no并保留等待、首件、计数及自动循环。背面首件等合法目标才交接；发布失败仍停止。同步流程图文、总览与话题。
 - 977项scene测试通过，原有0.86/0.82配置预期不一致1项失败；覆盖两臂边界、A1/A2、正背面首件、后续合法MQTT及发布失败。scene本地构建和diff检查通过。未部署、未实机验证。
 
-### 2026-12-11：抓取无解恢复后通知视觉继续收件
+### 2026-12-11：抓取无解恢复
 
-- 用户要求左右臂接近无可行逆解后发送no并继续等待MQTT。共用IK恢复完成后向既有waitingforphoto话题发送非retained纯文本no，成功后重新开放收件门控，恢复首/第二件等待；A1/A2/A3原恢复条件及持件计数不变，恢复或发布失败不开放门控。同步流程图文和scene README。
-- 968项scene测试通过，原有0.86/0.82配置预期不一致1项失败；覆盖两臂/首第二件/no消息与后续MQTT入队、发布失败及A3恢复。scene本地构建、diff检查通过。未部署、未发送实机命令、未实机验证。归档最旧详细记录至AGENTS_HISTORY.md以控制体积。
+- IK恢复完成后发送no，成功才恢复等待。未部署。
 
 ### 2026-11-24～25：历史记录归档
 

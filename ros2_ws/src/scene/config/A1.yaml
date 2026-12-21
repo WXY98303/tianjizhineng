@@ -1,9 +1,10 @@
 # 流程：准备/position1→position2→夹爪夹取→退回position1→J4抬升→pre/body_photo；遮挡时释放复拍。
 # A1动作及三流程共用准备/交接参数（共用项仅在本文件定义）。
-# 修改后重新启动scene生效；预设关节角及pre/body_photo位姿仍在arm_positions.json。
+# 修改后重新启动scene生效；预设关节角及pre/body_photo位姿仍在arm_positions_1216.json。
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
+    grasp_photo_preset: body_photo1  # body_photo1 或 body_photo2，首拍和复拍共用
     # A1到position1完成后的等待；普通A2各点完成后的等待，秒。
     interval: 1.0
     # 范围内A1/A2分界，度：α<此值A1，α≥此值普通A2。

@@ -37,6 +37,9 @@ from .geometry import (_parse_payload, flange_target_from_tip, joint5_restore_wa
 CARRY_PRESET = 'grasp_success_cat_move_Arms_posture'
 
 
+PHOTO_PRESETS = ('body_photo', 'body_photo1', 'body_photo2')
+
+
 class VisionTargets(Node):
     def __init__(self):
         super().__init__('scene_vision_targets')
@@ -109,6 +112,7 @@ class VisionTargets(Node):
                                '[0.21863, -0.49051, -0.19696, -1.55473, -1.15677, -0.54807, -1.01652]')
         self.declare_parameter('handover_y_offset_m', .065)
         self.declare_parameter('left_handover_y_offset_m', .063)
+        self.declare_parameter('grasp_photo_preset', 'body_photo1')
         self.declare_parameter('arm_positions_file',
                                str(Path(get_package_share_directory('scene')) / 'config' / 'arm_positions_1216.json'))
         self.declare_parameter('workpiece_range_file',
@@ -183,10 +187,13 @@ class VisionTargets(Node):
         self.workpiece_range = load_workpiece_range(self.get_parameter('workpiece_range_file').value)
         if any(('home', side) not in self.arm_positions for side in ('left', 'right')):
             raise ValueError('Arm positions must contain left and right home targets')
-        if not any(('body_photo', kind) in self.arm_positions
-                   for kind in ('body_pose', 'body_pose_ptp')):
-            raise ValueError(
-                'Arm positions must contain body_photo body_pose or body_pose_ptp for body restoration')
+        self.grasp_photo_preset = self.get_parameter('grasp_photo_preset').value
+        if self.grasp_photo_preset == 'body_photo1' and self.arm_positions.get(2) == 'body_photo':
+            self.grasp_photo_preset = 'body_photo'  # Legacy arm_positions.json
+        self.grasp_photo_id = VisionTargets.arm_position_id(self.arm_positions, self.grasp_photo_preset)
+        if self.grasp_photo_preset not in PHOTO_PRESETS or self.grasp_photo_id is None:
+            raise ValueError(f'Invalid grasp photo preset: {self.grasp_photo_preset}')
+        VisionTargets.photo_target(self, 'validate')
         if ('body_home', 'body_joints') not in self.arm_positions:
             raise ValueError('Arm positions must contain body_home body_joints for back handover')
         self.right_handover_joints = self.parse_joint_parameter('right_handover_joints')
@@ -611,15 +618,13 @@ class VisionTargets(Node):
                     if (getattr(self, 'body_pre_grasp_used', False) or
                             getattr(self, 'body_shift_used', False) or
                             getattr(self, 'body_lower_used', False)):
-                        xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
-                        body_restore.append(('body_photo_restore', 'body_pose', xyz, xyzw))
+                        body_restore.append(VisionTargets.photo_target(self, 'body_photo_restore'))
                     if (getattr(self, 'vision_label', None) == '无遮挡正面' or
                             getattr(self, 'front_grasp_arms', [])):
                         other = 'right' if side == 'left' else 'left'
                         self.front_grasp_arms.append(side)
                         if len(self.front_grasp_arms) == 1 and not body_restore:
-                            xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
-                            body_restore = [('body_photo_restore', 'body_pose', xyz, xyzw)]
+                            body_restore = [VisionTargets.photo_target(self, 'body_photo_restore')]
                         self.post_grasp_targets = [
                             (f'{side}_retreat', 'cartesian', retreat_position, retreat_orientation),
                             *j4_clearance,
@@ -631,21 +636,19 @@ class VisionTargets(Node):
                             self.post_grasp_targets.extend(VisionTargets.final_cleanup_targets(self))
                     elif side == 'left':
                         self.back_first_arm = side
-                        xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
                         self.post_grasp_targets = [
                             ('retreat', 'cartesian', retreat_position, retreat_orientation),
                             *j4_clearance,
                             ('pre', 'joints', self.arm_positions['pre', 'left'], None),
-                            ('body_photo_restore', 'body_pose', xyz, xyzw),
+                            VisionTargets.photo_target(self, 'body_photo_restore'),
                         ]
                     else:
                         self.back_first_arm = side
-                        xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
                         self.post_grasp_targets = [
                             ('right_retreat', 'cartesian', retreat_position, retreat_orientation),
                             *j4_clearance,
                             ('right_grasp_pre', 'joints', self.arm_positions['pre', 'right'], None),
-                            ('body_photo_restore', 'body_pose', xyz, xyzw),
+                            VisionTargets.photo_target(self, 'body_photo_restore'),
                         ]
                     self.grasp_target = None
                     self.report('workpiece_attached', arm=side, tool_z_rotation_deg=yaw_deg)
@@ -660,12 +663,14 @@ class VisionTargets(Node):
         return next((key for key, value in arm_positions.items()
                      if isinstance(key, int) and value == name), None)
 
-    @staticmethod
-    def body_photo_pose(arm_positions):
+    def photo_target(self, step):
+        name = getattr(self, 'grasp_photo_preset', self.arm_positions.get(2, 'body_photo'))
+        if (name, 'body_joints') in self.arm_positions:
+            return step, 'body_joints', self.arm_positions[name, 'body_joints'], None
         for kind in ('body_pose', 'body_pose_ptp'):
-            if ('body_photo', kind) in arm_positions:
-                return arm_positions['body_photo', kind]
-        raise KeyError(('body_photo', 'body_pose'))
+            if (name, kind) in self.arm_positions:
+                return step, 'body_pose', *self.arm_positions[name, kind]
+        raise ValueError(f'Missing body target for {name}')
 
     def parse_joint_parameter(self, name):
         values = json.loads(self.get_parameter(name).value)
@@ -845,13 +850,12 @@ class VisionTargets(Node):
         elif step in ('left_occluded_grasp', 'right_occluded_grasp'):
             _, position, orientation = self.position1_goal
             position = (position[0], position[1], position[2] + getattr(self, 'a1_occluded_retreat_lift_m', .060))
-            xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
             self.grasp_target = None
             self.post_grasp_targets = [
                 (f'{side}_occluded_retreat', 'cartesian', position, orientation),
                 (f'{side}_occluded_release', 'gripper', 0., None),
                 (f'{side}_occluded_pre', 'joints', self.arm_positions['pre', side], None),
-                ('occluded_body_photo_restore', 'body_pose', xyz, xyzw),
+                VisionTargets.photo_target(self, 'occluded_body_photo_restore'),
             ]
             self.state = 'next'
             self.next_at = time.monotonic() + .2
@@ -969,13 +973,12 @@ class VisionTargets(Node):
         VisionTargets.capture_attachment(self, 'right')
 
     def finish_a2_push(self, side, position, orientation):
-        xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
         self.grasp_target = None
         self.post_grasp_targets = [
             (f'{side}_a2_pre', 'joints', self.arm_positions['pre', side], None),
             (f'{side}_a2_reset', 'gripper', getattr(self,
                 'a3_reset_opening_m' if getattr(self, 'a3_grasp', False) else 'a2_reset_opening_m', 0.), None),
-            ('a2_body_photo_restore', 'body_pose', xyz, xyzw),
+            VisionTargets.photo_target(self, 'a2_body_photo_restore'),
         ]
         self.state = 'next'
         self.next_at = time.monotonic() + .2
@@ -1250,13 +1253,14 @@ class VisionTargets(Node):
                 return
             pose_kind = next((kind for kind in ('body_pose', 'body_pose_ptp')
                               if (position, kind) in self.arm_positions), None)
-            if pose_kind is not None:
-                publisher = (self.body_pose_publisher if (position == 'body_photo' or pose_kind == 'body_pose')
+            if pose_kind is not None or (position, 'body_joints') in self.arm_positions:
+                publisher = (self.body_joint_publisher if pose_kind is None else
+                             self.body_pose_publisher if position in PHOTO_PRESETS or pose_kind == 'body_pose'
                              else self.body_pose_ptp_publisher)
                 if publisher.get_subscription_count() == 0:
-                    self.report('rejected', reason='No body pose control subscriber')
+                    self.report('rejected', reason='No body control subscriber')
                     return
-                if message.data == 2 and position == 'body_photo':
+                if position in PHOTO_PRESETS:
                     joints = self.current_body_joints()
                     if joints is None:
                         self.report('rejected', reason='Fresh body joint feedback required for body_photo')
@@ -1284,24 +1288,6 @@ class VisionTargets(Node):
                 self.preset_name = position
                 self.preset_targets = []
                 VisionTargets.send_body_pose_preset(self)
-                return
-            if (position, 'body_joints') in self.arm_positions:
-                if self.body_joint_publisher.get_subscription_count() == 0:
-                    self.report('rejected', reason='No body joint control subscriber')
-                    return
-                self.preset_name = position
-                self.preset_targets = []
-                target = JointState()
-                target.header.stamp = self.get_clock().now().to_msg()
-                target.name = [f'body_joint_{index}' for index in range(1, 7)]
-                target.position = list(self.arm_positions[position, 'body_joints'])
-                self.waiting_task_id = None
-                self.saw_motion = False
-                self.sent_at = time.monotonic()
-                self.state = 'waiting'
-                self.body_joint_publisher.publish(target)
-                self.report('arm_position_sent', arm='body', position=position,
-                            joints_rad=list(target.position))
                 return
             sides = [side for side in ('left', 'right')
                      if (position, side) in self.arm_positions]
@@ -1625,8 +1611,7 @@ class VisionTargets(Node):
                     self.place_active = False
                     self.front_grasp_arms = [side]
                     self.back_first_arm = None
-                    xyz, q = VisionTargets.body_photo_pose(self.arm_positions)
-                    self.post_grasp_targets = [('aligned_photo', 'body_pose', xyz, q)]
+                    self.post_grasp_targets = [VisionTargets.photo_target(self, 'aligned_photo')]
                     self.state = 'next'
                     self.next_at = time.monotonic() + .2
                 else:
@@ -1854,9 +1839,22 @@ class VisionTargets(Node):
 
     def send_body_pose_preset(self):
         position = self.preset_name
+        if (position, 'body_joints') in self.arm_positions:
+            target = JointState()
+            target.header.stamp = self.get_clock().now().to_msg()
+            target.name = [f'body_joint_{index}' for index in range(1, 7)]
+            target.position = list(self.arm_positions[position, 'body_joints'])
+            self.waiting_task_id = None
+            self.saw_motion = False
+            self.sent_at = time.monotonic()
+            self.state = 'waiting'
+            self.body_joint_publisher.publish(target)
+            self.report('arm_position_sent', arm='body', position=position,
+                        joints_rad=list(target.position))
+            return
         pose_kind = next(kind for kind in ('body_pose', 'body_pose_ptp')
                          if (position, kind) in self.arm_positions)
-        publisher = (self.body_pose_publisher if (position == 'body_photo' or pose_kind == 'body_pose')
+        publisher = (self.body_pose_publisher if (position in PHOTO_PRESETS or pose_kind == 'body_pose')
                      else self.body_pose_ptp_publisher)
         xyz, xyzw = self.arm_positions[position, pose_kind]
         target = PoseStamped()
@@ -2147,11 +2145,10 @@ class VisionTargets(Node):
                     self.restore_mode = False
                     self.joint_restore_steps = None
                     self.ik_recovery_wait_state = self.a2_wait_state
-                    xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
                     self.grasp_photo_ready = False
                     self.post_grasp_targets = [
                         (f'{side}_ik_recovery_pre', 'joints', self.arm_positions['pre', side], None),
-                        ('ik_recovery_body_photo', 'body_pose', xyz, xyzw),
+                        VisionTargets.photo_target(self, 'ik_recovery_body_photo'),
                     ]
                     self.a3_stage = 'ik_recovery'
                     self.state = 'next'
@@ -2362,9 +2359,8 @@ class VisionTargets(Node):
                                 ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
                                 ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
                             ]
-                            xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
                             self.post_grasp_targets.append(
-                                ('body_photo_restore', 'body_pose', xyz, xyzw))
+                                VisionTargets.photo_target(self, 'body_photo_restore'))
                         else:
                             self.post_grasp_targets = [
                                 ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
@@ -2559,11 +2555,10 @@ class VisionTargets(Node):
             if recovery_side is not None:
                 self.ik_recovery_wait_state = ('awaiting_second_target'
                     if getattr(self, 'front_grasp_arms', []) else 'idle')
-                xyz, xyzw = VisionTargets.body_photo_pose(self.arm_positions)
                 self.grasp_photo_ready = False
                 self.post_grasp_targets = [
                     (f'{recovery_side}_ik_recovery_pre', 'joints', self.arm_positions['pre', recovery_side], None),
-                    ('ik_recovery_body_photo', 'body_pose', xyz, xyzw),
+                    VisionTargets.photo_target(self, 'ik_recovery_body_photo'),
                 ]
                 self.state = 'next'
                 self.next_at = time.monotonic() + .2
@@ -2705,15 +2700,15 @@ class VisionTargets(Node):
                 elif (getattr(self, 'start_sequence_stage', None) == 'body_photo'
                         and self.preset_name is None):
                     self.state = 'idle'
-                    VisionTargets.on_arm_position(self, SimpleNamespace(data=2))
-                    if self.state != 'waiting' or self.preset_name != 'body_photo':
+                    VisionTargets.on_arm_position(self, SimpleNamespace(data=getattr(self, "grasp_photo_id", 2)))
+                    if self.state != 'waiting' or self.preset_name != getattr(self, 'grasp_photo_preset', 'body_photo'):
                         self.start_sequence_stage = None
                 elif getattr(self, 'post_grasp_targets', None):
                     self.send_post_grasp_next()
-                elif (getattr(self, 'preset_name', None) == 'body_photo'
+                elif (getattr(self, 'preset_name', None) in PHOTO_PRESETS
                       and not getattr(self, 'preset_targets', None)
                       and any((self.preset_name, kind) in self.arm_positions
-                              for kind in ('body_pose', 'body_pose_ptp'))):
+                              for kind in ('body_pose', 'body_pose_ptp', 'body_joints'))):
                     VisionTargets.send_body_pose_preset(self)
                 elif self.preset_targets:
                     self.send_preset_next()
