@@ -167,10 +167,16 @@ class GripperNode : public rclcpp::Node {
     if (!f.valid) ++side.invalid;
     const double seconds = std::chrono::duration<double>(end - side.window_start).count();
     if (seconds >= 10.) {
-      RCLCPP_INFO(get_logger(),
-          "RS485 %s feedback_hz=%.2f max_gap_ms=%.1f max_sample_ms=%.1f invalid=%u",
-          side.name.empty() ? "single" : side.name.c_str(), side.intervals / seconds,
-          side.max_gap_ms, side.max_sample_ms, side.invalid);
+      constexpr auto format =
+          "RS485 %s feedback_hz=%.2f max_gap_ms=%.1f max_sample_ms=%.1f invalid=%u";
+      const auto *name = side.name.empty() ? "single" : side.name.c_str();
+      if (side.invalid > 0 || side.max_gap_ms >= 1000.) {
+        RCLCPP_WARN(get_logger(), format, name, side.intervals / seconds,
+                    side.max_gap_ms, side.max_sample_ms, side.invalid);
+      } else {
+        RCLCPP_DEBUG(get_logger(), format, name, side.intervals / seconds,
+                     side.max_gap_ms, side.max_sample_ms, side.invalid);
+      }
       side.window_start = end;
       side.intervals = side.invalid = 0;
       side.max_gap_ms = side.max_sample_ms = 0.;
