@@ -21,8 +21,8 @@ scene_vision_targets:
     # 左臂持件到调角位后、辅助外夹前的 body_base 工件姿态
     left_alignment_xyzw: [0.19254548, 0.66494535, -0.61125554, 0.38358908]
     left_alignment_tolerance_deg: 10.0
-    # 保留原右臂标定参数，当前右臂外夹前不转动、不按此目标复核
-    right_alignment_xyzw: [0.09656760, 0.65882075, -0.40313842, 0.62778128]
+    # 仅 body_photo2 右臂持件，左臂外夹前的 body_base 工件姿态，xyzw
+    right_alignment_xyzw: [-0.383241, 0.575682, 0.468164, 0.550036]
     right_alignment_tolerance_deg: 10.0
     # body_base 工件安装姿态 xyzw
     installation_xyzw: [-0.7131867138480793, 0.7006640873190593, -0.010908242278508595, 0.017763957394702677]

@@ -21,7 +21,7 @@ def params(name):
     return yaml.safe_load((CONFIG / name).read_text())['scene_vision_targets']['ros__parameters']
 
 
-RIGHT_ZERO = (.61884181, .24578350, .34210352, .66301619)
+RIGHT_ZERO = (.04649147, .69070628, .70557675, .15140949)
 LEFT_ZERO = (.04649147, -.69070628, .70557675, -.15140949)
 
 
@@ -466,6 +466,7 @@ def test_clamp_target_must_be_below_opening():
 
 def test_right_stays_at_transition_until_left_clamp(monkeypatch):
     cls, n, sent, reports = mock_scene(monkeypatch, 'right', 'front')
+    n.grasp_photo_preset = 'body_photo1'
     q = (-5.90272298e-7, -4.79601102e-6, -.9914446203, .13052802315)
     n.workpiece_attachments['right'] = (165., ((-.000001653, .000003606, .199998716), q))
     for task in range(45):
@@ -554,3 +555,43 @@ def test_external_current_hold_ignores_opening(monkeypatch, owner, opening):
     hold.current_limit_reached = False
     cls.on_gripper_state(n, helper, hold)
     assert n.state == 'fault'
+
+
+def photo2_right_scene(monkeypatch):
+    cls, n, sent, reports = mock_scene(monkeypatch, 'right', 'front')
+    n.grasp_photo_preset = 'body_photo2'
+    # Recorded right-hand attachment after the back-face handover.
+    relative = ((.005040386, .000363594, .2), (.000138261, .000956555, .991430972, -.130628072))
+    n.workpiece_attachments['right'] = (165., relative)
+    return cls, n, sent, reports
+
+
+def test_photo2_right_turn_before_left_clamp(monkeypatch):
+    cls, n, sent, reports = photo2_right_scene(monkeypatch)
+    for task in range(50):
+        step(cls, n, sent, task)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target'
+    plan, = [d for event, d in reports if event == 'right_workpiece_turn_planned']
+    assert math.degrees(plan['target_rad']) == pytest.approx(90., abs=.1)
+    assert plan['target_xyzw'] == pytest.approx((-.383241, .575682, .468164, .550036), abs=1e-6)
+    checks = [d for event, d in reports if event == 'right_alignment_check']
+    assert len(checks) == 2 and all(d['error_deg'] <= 10 for d in checks)
+    steps = [d['step'] for event, d in reports if event in ('place_step_sent', 'gripper_sent')]
+    order = ['align_owner', 'turn_right_j5', 'align_helper', 'holder_clamp', 'owner_release', 'align_j5']
+    assert list(map(steps.index, order)) == sorted(map(steps.index, order))
+
+
+@pytest.mark.parametrize('before_release', [False, True])
+def test_photo2_right_drift_blocks_next_motion(monkeypatch, before_release):
+    cls, n, sent, reports = photo2_right_scene(monkeypatch)
+    blocked = 'owner_release' if before_release else 'align_helper'
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.state == 'next' and n.place_actions[0][0] == blocked:
+            n.rotations['right'] = quaternion_multiply(n.rotations['right'], yaw(math.radians(11)))
+            step(cls, n, sent, task + 1)
+            break
+    assert n.state == 'fault'
+    assert not any(d['step'] == blocked for e, d in reports if e in ('place_step_sent', 'gripper_sent'))

@@ -114,6 +114,8 @@ class Alignment:
             raise ValueError('Alignment requires an empty supporting arm')
         back = node.workpiece_faces[source] == 'back'
         self.owner = other(source) if back else source
+        self.turn_before_clamp = (self.owner == 'left' or
+                                  getattr(node, 'grasp_photo_preset', 'body_photo1') == 'body_photo2')
         helper = other(self.owner)
         self.ready.clear()
         self.fixed_pose = None
@@ -222,8 +224,7 @@ class Alignment:
             raise ValueError(f'Missing {self.owner} workpiece attachment')
         flange = flange_pose(node, self.owner)
         current = compose_pose(*flange, relative)[1]
-        # Right owner stays at the transition joints until the left clamp holds.
-        if self.owner == 'right':
+        if not self.turn_before_clamp:
             return
         if angle_deg(quaternion_multiply(inverse(self.targets[self.owner]), current)) <= self.tolerances[self.owner]:
             return
@@ -261,7 +262,7 @@ class Alignment:
         self.waypoints = joint5_restore_waypoints(joints[4], math.degrees(joints[4] - self.goal))
         self.previous = joints[4]
         fixed = compose_pose(*flange_pose(node, side), relative)
-        if side == 'left':
+        if self.turn_before_clamp:
             self.check_orientation(node, fixed[1])
         self.fixed_pose = fixed
         node.report('alignment_j5_planned', arm=side, target_rad=self.goal,
@@ -283,7 +284,7 @@ class Alignment:
             self.owner_joints(node)
             relative = node.workpiece_attachments[self.owner][1]
             current = compose_pose(*flange_pose(node, self.owner), relative)
-            if self.owner == 'left':
+            if self.turn_before_clamp:
                 self.check_orientation(node, current[1])
             return self.holder[side]
         self.check_support()

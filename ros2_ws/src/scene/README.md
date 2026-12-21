@@ -10,7 +10,7 @@ config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_ph
 
 躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 40 mm，沿 body_base Z 上升 50 mm，再向 0 mm 闭合。辅助外夹仅凭本次命令的电流保持状态确认接触，确认后才允许原夹爪收回。持续复核同一命令的保持状态，不比较外夹开度或位置偏差。仅到位未触发保持、保持丢失、反馈超时或故障时停止。遇阻也可能触发保持，不能据此确认实物夹牢。
 
-躯干回 body_home 后，实际持件臂到调角位并保持内撑。按交接后的实际持件臂分流。左臂持件时按 left_alignment_xyzw 带件转 J5，每段不超过 90°，误差在 10° 内跳过转动，辅助臂接近前及解除内撑前均复核。右臂持件时保持 right_workpiece_transition，左臂直接到 left_pre_workpiece_holder，不按原右臂目标转动或复核。左爪外夹保持且 J5 预检通过后，右爪才解除内撑，右臂再转 J5 并重新内撑。最终安装姿态仍由 installation_xyzw 指定。
+躯干回 body_home 后，实际持件臂到调角位并保持内撑。按交接后的实际持件臂分流。左臂持件时按 left_alignment_xyzw 带件转 J5，每段不超过 90°，误差在 10° 内跳过转动，辅助臂接近前及解除内撑前均复核。右臂持件时，body_photo1 保持 right_workpiece_transition。body_photo2 到达该位后保持内撑，按 body_base 下的 right_alignment_xyzw 带件分段转 J5，每段最多 90°，误差 ≤10° 可跳过旋转。左臂到 left_pre_workpiece_holder 前和右爪解除内撑前均复核工件姿态，误差超过 10° 或无法达到时停止。左爪外夹保持且 J5 预检通过后，右爪才解除内撑，右臂再转 J5 并重新内撑。最终安装姿态仍由 installation_xyzw 指定。
 
 外夹后工件保持在松开前的估计位姿。根据实测法兰到工件旋转四元数 (x,y,z,w)，计算 J5 目标为当前 J5 加目标工具角（左 4.072°、右 177.9345°）加 2 atan2(z,w)，统一单位并按整圈归一化，限制在 ±170°。仅转 J5，每段最多 90°，其余轴按反馈保持。超过允许的预测残差则在解除内撑前拒绝。J5 运动期间外夹保持丢失时请求驱动停止。
 
