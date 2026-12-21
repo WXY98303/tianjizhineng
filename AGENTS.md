@@ -48,9 +48,9 @@
 
 ## 最近交接记录
 
-### 2026-12-21：内撑仅按电流限位
+### 2026-12-21：恢复内撑电流保持
 
-- 按用户要求内撑只检查current_limit_reached，取消holding_position及target_active要求；外夹不变。scene构建及调姿87项通过。未部署，待实测。
+- 按用户要求恢复内撑target_active/current_limit_reached/holding_position三项确认，不检查开度。调姿87项和scene构建通过。未部署tianji，历史调姿失败瞬时反馈缺失。
 
 ### 2026-12-21：躯干发送耗时诊断
 

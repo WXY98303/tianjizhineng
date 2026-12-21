@@ -420,5 +420,3 @@ scene在接近、进给、姿态重试及回退中保留同一position2_y_m；co
 - `peak_ms` 是本任务各项独立峰值，不能相加。`previous_ms` 和 `current_ms` 分别为上一轮和当前轮已完成的计时项，单位毫秒。超时会在下发前触发，因此应先看当前轮的 `delay`、`tick_interval`、`sdk_lock_wait`，再看上一轮的 `tick_work` 和具体阶段。
 - `startup` 包含启动校验及首点发送。`tick_interval` 统计后续回调的入口间隔，`sdk_lock_wait` 记录进入 SDK 锁的等待，`tick_work` 为锁内发送循环耗时。入口间隔长而上一轮工作短时，还需结合系统调度与其他回调排查。
 - `send_point` 为 SDK 下发，`read_rt` 为实时读取，`arm_sample_and_fk` 含双臂采样校验与正解，`body_fk` 为躯干及双臂基座变换，`head_and_tracking` 为头部及跟踪数据，`read_states_and_sg` 含对象状态和控制器信息读取。其余阶段包括 `checks` 运行检查、`action_feedback` 动作反馈、`serialize` 编码及 `publish` 原始状态发布。
-
-内撑到位判据更新：首次抓取、交接、调姿重新内撑及内撑复核仅要求 current_limit_reached=true，不要求 holding_position 或 target_active，不比较开度。有效反馈、使能、故障、时效及已有命令检查仍生效。辅助外夹仍要求电流保持。仅位置到位而未达到电流限位时不算内撑成功。

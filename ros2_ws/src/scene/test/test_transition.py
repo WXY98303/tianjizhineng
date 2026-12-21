@@ -603,7 +603,6 @@ def test_regrasp_only_accepts_current_hold(monkeypatch, opening):
     n.gripper_pending = (arm, target, kind, when - .2)
     feedback = grip(n.alignment.command + 1, opening, True)
     feedback.target_position_m = target
-    feedback.holding_position = feedback.target_active = False
     cls.on_gripper_state(n, arm, feedback)
     assert n.state == 'next'
     step(cls, n, sent, 42)
