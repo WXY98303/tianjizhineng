@@ -527,3 +527,30 @@ def test_grasp_home_waits_for_vertical_lift(monkeypatch, first, result):
     step(cls, n, sent, 3)
     assert [name for name, _ in sent] == ['body_pose', 'body_joints']
     assert list(sent[-1][1].position) == [0.] * 6
+
+
+@pytest.mark.parametrize('owner', ['left', 'right'])
+@pytest.mark.parametrize('opening', [.001641, .039])
+def test_external_current_hold_ignores_opening(monkeypatch, owner, opening):
+    cls, n, sent, _ = mock_scene(monkeypatch, owner, 'front')
+    helper = other(owner)
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.place_step == ('holder_clamp', helper):
+            break
+    assert n.place_step == ('holder_clamp', helper)
+    arm, target, kind, stamp = n.gripper_pending
+    n.gripper_pending = (arm, target, kind, stamp - 1.)
+    hold = grip(n.alignment.command + 1, opening, True)
+    hold.target_position_m = .002585
+    cls.on_gripper_state(n, helper, hold)
+    assert n.alignment.support_id == hold.command_id
+    step(cls, n, sent, 41)
+    assert n.place_step == ('owner_release', owner)
+    hold.position_m = .0001
+    cls.on_gripper_state(n, helper, hold)
+    assert n.alignment.check_support(n)
+    assert not n.alignment.inner_contact(hold)
+    hold.current_limit_reached = False
+    cls.on_gripper_state(n, helper, hold)
+    assert n.state == 'fault'

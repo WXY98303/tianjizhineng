@@ -8,7 +8,7 @@ config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_ph
 
 默认开启工件调姿。首件回 body_photo 后躯干回零，背面先交接给空臂，再由空臂外夹辅助持件臂调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。
 
-躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 40 mm，沿 body_base Z 上升 50 mm，再向 0 mm 闭合。只有新命令反馈触发电流保持、实际开度在 (2,38) mm 且与保持目标偏差不超过 2 mm 时才允许原夹爪收回。空夹、提前遇阻或缺失反馈时停止。电流保持不能证明实物夹牢。
+躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 40 mm，沿 body_base Z 上升 50 mm，再向 0 mm 闭合。辅助外夹仅凭本次命令的电流保持状态确认接触，确认后才允许原夹爪收回。持续复核同一命令的保持状态，不比较外夹开度或位置偏差。仅到位未触发保持、保持丢失、反馈超时或故障时停止。遇阻也可能触发保持，不能据此确认实物夹牢。
 
 躯干回 body_home 后，实际持件臂到调角位并保持内撑。按交接后的实际持件臂分流。左臂持件时按 left_alignment_xyzw 带件转 J5，每段不超过 90°，误差在 10° 内跳过转动，辅助臂接近前及解除内撑前均复核。右臂持件时保持 right_workpiece_transition，左臂直接到 left_pre_workpiece_holder，不按原右臂目标转动或复核。左爪外夹保持且 J5 预检通过后，右爪才解除内撑，右臂再转 J5 并重新内撑。最终安装姿态仍由 installation_xyzw 指定。
 
@@ -18,7 +18,7 @@ config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_ph
 
 原夹爪张开 20 mm 到位或满足电流保持条件后，用实际法兰反馈重建附着关系。辅助臂张开 40 mm，退回上升前的位姿，收回 0 mm，再双臂回 pre。调姿期间不增加抓取或坑位计数。
 
-首次使用需实测外夹开度窗口、保持电流和重夹滑移。调姿记录只在本次进程内有效。可核对日志 `alignment_j5_planned`、`alignment_regrasped`、`alignment_completed` 和 `place_orientation_check`。默认 `max_place_correction_deg` 为 10°，超限停止。更换过渡点、工件或躯干朝向后须复核夹持角和安装四元数。
+首次使用需实测外夹接触、保持电流和重夹滑移。调姿记录只在本次进程内有效。可核对日志 `alignment_j5_planned`、`alignment_regrasped`、`alignment_completed` 和 `place_orientation_check`。默认 `max_place_correction_deg` 为 10°，超限停止。更换过渡点、工件或躯干朝向后须复核夹持角和安装四元数。
 
 ## 动作配置文件（当前入口）
 
