@@ -113,6 +113,8 @@ class Bridge(Node):
         if self.c.enable_control:
             self.create_subscription(Empty,'/gento_driver/stop',self.receive_stop,1,
                                      callback_group=self.interrupt_group)
+            # Same mutually exclusive group as tick: never race trajectory upload or finish.
+            self.create_subscription(String, '/gento_driver/pause_left_j5', self.pause_left_j5, 1)
             self.create_subscription(String,'/gento_driver/heartbeat',self.receive_heartbeat,1,
                                      callback_group=self.interrupt_group)
             self.action=ActionServer(self,ExecuteTrajectory,'/gento_driver/execute',self.execute,
@@ -387,6 +389,8 @@ class Bridge(Node):
                 self.status('fault',task_id=active['goal'].task_id,reason=reason)
         if success:
             self.status('completed',task_id=active['goal'].task_id,max_line_error_m=active['max_error'])
+        elif (details or {}).get('code') == 'left_j5_paused':
+            self.status('paused', task_id=active['goal'].task_id)
         handle=active['handle']
         result=ExecuteTrajectory.Result(success=success,message=reason,details=json.dumps(details or {}))
         try:
@@ -505,6 +509,39 @@ class Bridge(Node):
                 if not math.isfinite(ratio) or abs(ratio-cap)>1e-6:
                     raise RuntimeError('Controller ratios changed during execution')
 
+    def pause_left_j5(self, message):
+        active = self.active
+        if not active or active['goal'].task_id != message.data or 'pause_requested' in active:
+            return
+        points = active['plans'].get(0)
+        if (not points or len(active['plans']) != 1 or not active.get('execution_requested')
+                or active['lines'] or any(abs(points[-1][i] - points[0][i]) > .3
+                                          for i in (0, 1, 2, 3, 5, 6))):
+            self.stop_event.set()
+            return
+        active['pause_requested'] = time.monotonic()
+
+    def pause_settled(self, active, raw):
+        # Keep the normal fault, heartbeat, ratio and emergency stop checks running.
+        now = time.monotonic()
+        if now - active['pause_requested'] > 1.5:
+            raise RuntimeError('Left J5 trajectory stop not confirmed')
+        if 'pause_sent' not in active:
+            if self.engine.robot.runtime_stop_traj(1) != 1:
+                raise RuntimeError('Left J5 trajectory stop rejected')
+            active['pause_sent'] = True
+            active['settled'] = None
+            return False
+        if raw['controller']['arms'][0]['get']['traj_state'] != 0:
+            return False
+        q = raw['joints'][0]
+        if not all(map(math.isfinite, q)):
+            raise RuntimeError('Invalid left arm feedback during pause')
+        if 'pause_q' not in active or any(abs(x-y) > .02 for x,y in zip(q, active['pause_q'])):
+            active['pause_q'] = list(q)
+            active['settled'] = None
+        return True
+
     def emergency_stop(self):
         self.stop_confirmed=False
         self.engine.stop(force=True)
@@ -587,10 +624,18 @@ class Bridge(Node):
                                         reason+=f'; controller_command_line_error={commanded:.6f} m; max_joint_following_error={following:.4f} deg'
                                 raise RuntimeError(reason)
                     self.check_playback_ratios(raw)
+                    pausing = 'pause_requested' in active
+                    if pausing:
+                        done = self.pause_settled(active, raw)
                     active['settled']=(active['settled'] or time.monotonic()) if done else None
                     if active['settled'] is not None and time.monotonic()-active['settled']>=.5:
+                        if pausing:
+                            self.engine.check_cancel()
                         self.engine.active=False
-                        self.finish(True,'Completed',{'max_line_error_m':active['max_error'],
+                        if pausing:
+                            self.finish(False, 'Left J5 paused', {'code': 'left_j5_paused'})
+                        else:
+                            self.finish(True,'Completed',{'max_line_error_m':active['max_error'],
                                                       'body_pose_error':active.get('body_pose_error')})
                     elif self.active:
                         feedback=ExecuteTrajectory.Feedback(state='running',progress=-1.)

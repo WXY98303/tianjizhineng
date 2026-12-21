@@ -617,3 +617,112 @@ def test_position_only_regrasp_keeps_external_support(monkeypatch):
     cls.on_gripper_state(n, arm, grip(n.alignment.command + 1, target))
     assert n.state == 'fault'
     assert len(sent) == count
+
+
+def interrupted_j5(monkeypatch):
+    cls, n, sent, _ = pending_alignment(monkeypatch, 'left', 'align_j5')
+    n.alignment_pause = NS(get_subscription_count=lambda: 1, publish=lambda m: sent.append(('pause', m.data)))
+    n.alignment_stop = NS(publish=lambda m: sent.append(('stop', m)))
+    cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id='j5'))))
+    fault = grip(n.alignment.support_id, .02225)
+    fault.error_code = 128
+    fault.enabled = fault.target_active = False
+    cls.on_gripper_state(n, 'right', fault)
+    assert n.state == 'alignment_recovery' and sent[-1] == ('pause', 'j5')
+    return cls, n, sent, fault
+
+
+def clear_right(cls, n):
+    cleared = grip(n.alignment.support_id, .02225)
+    cleared.homed = True
+    cleared.at_target = cleared.target_active = False
+    cls.on_gripper_state(n, 'right', cleared)
+    cls.on_gripper_state(n, 'left', grip(n.alignment.release_id, 0.))
+
+
+def confirm_pause(cls, n):
+    cls.on_control_status(n, NS(data=json.dumps(dict(state='paused', task_id='j5', terminal=True))))
+
+
+@pytest.mark.parametrize('clear_first', [True, False])
+def test_right_128_reclamps_then_resumes_j5(monkeypatch, clear_first):
+    cls, n, sent, fault = interrupted_j5(monkeypatch)
+    a = n.alignment
+    original = a.goal
+    n.joints['left'] = (*n.joints['left'][:4], (a.previous + a.segment_start)/2, 0., 0.)
+    cls.on_gripper_state(n, 'right', fault)
+    first, second = (clear_right, confirm_pause) if clear_first else (confirm_pause, clear_right)
+    first(cls, n)
+    cls.tick(n)
+    assert sent[-1] == ('pause', 'j5')
+    second(cls, n)
+    cls.tick(n)
+    assert sent[-1][0] == 'right_gripper' and sent[-1][1].position_m == a.clamp
+    cls.tick(n)
+    assert sent[-1][0] == 'right_gripper'
+    held = grip(a.support_id + 1, .01891, True)
+    held.homed = True
+    cls.on_gripper_state(n, 'right', held)
+    cls.tick(n)
+    assert a.support_id == held.command_id and a.recovery is None
+    assert n.state == 'waiting' and n.place_step == ('align_j5', 'left')
+    assert sent[-1][0] == 'left_joints' and abs(sent[-1][1].position[4] - n.joints['left'][4]) <= math.pi/2
+    for task in range(42, 64):
+        step(cls, n, sent, task)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target'
+    assert n.joints['left'][4] == pytest.approx(original)
+
+
+@pytest.mark.parametrize('problem', ['no_pause', 'stop', 'clear_timeout', 'other_task', 'motion',
+                                     'no_hold', 'new_fault', 'wrong_id', 'unhomed'])
+def test_j5_recovery_failure_never_resumes(monkeypatch, problem):
+    cls, n, sent, fault = interrupted_j5(monkeypatch)
+    count = len(sent)
+    a = n.alignment
+    if problem == 'no_pause':
+        a.recovery.started -= 3.
+        cls.tick(n)
+        assert sent[-1][0] == 'stop'
+    elif problem == 'other_task':
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='paused', task_id='x', terminal=True))))
+    else:
+        confirm_pause(cls, n)
+        if problem == 'stop':
+            cls.on_alignment_driver_status(n, NS(data='{"state":"stopped"}'))
+        elif problem == 'clear_timeout':
+            a.recovery.started -= 7.
+            cls.tick(n)
+        elif problem == 'motion':
+            n.current_body_joints = lambda: (.1,) * 6
+            clear_right(cls, n)
+            cls.tick(n)
+        else:
+            clear_right(cls, n)
+            cls.tick(n)
+            response = grip(a.support_id + (2 if problem == 'wrong_id' else 1), 0., problem != 'no_hold')
+            response.homed = problem != 'unhomed'
+            cls.on_gripper_state(n, 'right', fault if problem == 'new_fault' else response)
+            cls.tick(n)
+    assert n.state == 'fault' and not n.place_actions
+    assert not any(kind.endswith('joints') for kind, _ in sent[count:])
+
+
+def test_repeated_right_fault_after_resume_stops(monkeypatch):
+    cls, n, sent, _ = interrupted_j5(monkeypatch)
+    confirm_pause(cls, n)
+    clear_right(cls, n)
+    cls.tick(n)
+    held = grip(n.alignment.support_id + 1, .0189, True)
+    held.homed = True
+    cls.on_gripper_state(n, 'right', held)
+    cls.tick(n)
+    assert n.state == 'waiting'
+    cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id='second'))))
+    fault = grip(held.command_id, .02225)
+    fault.enabled = False
+    fault.error_code = 128
+    cls.on_gripper_state(n, 'right', fault)
+    assert n.state == 'fault' and sent[-1][0] == 'stop'
+    assert sum(kind == 'pause' for kind, _ in sent) == 1

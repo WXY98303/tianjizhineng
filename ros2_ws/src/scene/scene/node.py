@@ -23,7 +23,7 @@ from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
-from .transition import Alignment, handover_steps, other as opposite_arm
+from .transition import Alignment, RightClampRecovery, handover_steps, other as opposite_arm
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
@@ -277,6 +277,8 @@ class VisionTargets(Node):
         self.post_grasp_dual_pending = False
         self.gripper_pending = None
         if self.alignment:
+            self.alignment_pause = self.create_publisher(String, '/gento_driver/pause_left_j5', 1)
+            self.create_subscription(String, '/gento_driver/status', self.on_alignment_driver_status, 10)
             self.alignment_stop = self.create_publisher(Empty, '/gento_driver/stop', 1)
         self.workpiece_relative = None
         self.place_actions = []
@@ -723,9 +725,27 @@ class VisionTargets(Node):
                 return
             monitoring = self.place_active and alignment.support_id is not None and side != alignment.owner
             try:
+                if alignment.recovery is not None:
+                    alignment.recovery.observe(self, side, message)
+                    alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+                    return
                 # A late callback must not erase a timeout between timer ticks.
                 if monitoring:
                     alignment.check_support(self)
+                    if (side == 'right' and self.place_step == ('align_j5', 'left')
+                            and self.state == 'waiting' and self.waiting_task_id and self.saw_motion
+                            and not alignment.recovery_used and message.valid and not message.enabled
+                            and message.error_code == 128 and message.command_id == alignment.support_id
+                            and self.alignment_pause.get_subscription_count() == 1):
+                        alignment.recovery_used = True
+                        alignment.recovery = RightClampRecovery(self)
+                        alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+                        self.state = 'alignment_recovery'
+                        request = String()
+                        request.data = self.waiting_task_id
+                        self.alignment_pause.publish(request)
+                        self.report('alignment_pause_requested', task_id=request.data, error_code=128)
+                        return
                 turning = self.place_active and side == alignment.owner and self.place_step == alignment.turn_step
                 if turning:
                     alignment.check_owner_grip()
@@ -1440,7 +1460,23 @@ class VisionTargets(Node):
             return False
         return True
 
+    def on_alignment_driver_status(self, message):
+        if self.alignment.recovery is None:
+            return
+        try:
+            status = json.loads(message.data)
+            state = status['state']
+        except (ValueError, TypeError, KeyError):
+            VisionTargets.fail_alignment(self, 'Invalid driver status during J5 recovery')
+            return
+        if state in ('fault', 'stopped', 'ready') or status.get('task_id') != self.alignment.recovery.task:
+            VisionTargets.fail_alignment(self, 'Robot stop, fault, reset or different task during J5 recovery')
+
     def fail_alignment(self, reason):
+        recovery = self.alignment.recovery
+        if recovery is not None and not recovery.paused:
+            self.alignment_stop.publish(Empty())
+        self.alignment.recovery = None
         if self.state in ('waiting', 'reconnect_waiting') and self.place_step in (('align_j5', self.alignment.owner), self.alignment.turn_step):
             self.alignment_stop.publish(Empty())
         self.alignment.command = None
@@ -2043,6 +2079,18 @@ class VisionTargets(Node):
         except (ValueError, TypeError, KeyError):
             return
         self.control_state = state
+        if self.state == 'alignment_recovery':
+            recovery = self.alignment.recovery
+            if (task_id == recovery.task and state == 'paused' and status.get('terminal') is True
+                    and time.monotonic() - recovery.started <= 2.5):
+                recovery.paused = True
+                self.report('alignment_paused', task_id=task_id)
+            elif task_id != recovery.task or state != 'running' or recovery.paused:
+                VisionTargets.fail_alignment(self, f'Unexpected control status during J5 recovery: {state}')
+            return
+        if state == 'paused':
+            # Only an explicitly pending clamp recovery may resume a paused task.
+            state = 'fault'
         if self.state == 'reconnect_waiting':
             if state == 'resuming' and status.get('retry_of') == self.waiting_task_id:
                 self.waiting_task_id = task_id
@@ -2631,6 +2679,13 @@ class VisionTargets(Node):
 
     def tick(self):
         alignment = getattr(self, 'alignment', None)
+        if self.state == 'alignment_recovery':
+            try:
+                if alignment.recovery.advance(self):
+                    VisionTargets.send_place_next(self)
+            except ValueError as exc:
+                VisionTargets.fail_alignment(self, str(exc))
+            return
         if alignment and self.place_active and self.place_step == alignment.turn_step:
             try:
                 alignment.check_owner_grip()

@@ -1119,3 +1119,47 @@ def test_single_stop_topic_cancels_planning_before_blocked_ik_returns(graph):
     finally:release.set()
     until(lambda:g.driver.failed)
     assert not any(c[0] in ('run','upload') for c in g.robot.calls)
+
+
+@pytest.mark.parametrize('confirmed', [True, False])
+def test_pause_left_j5(graph, confirmed):
+    g = graph
+    run = g.robot.runtime_run_traj
+    def running(mask):
+        result = run(mask)
+        g.robot.traj_states[0] = 3
+        return result
+
+    def pause(mask):
+        g.robot.calls.append(('pause', mask))
+        g.robot.traj_states[0] = 0
+        return mask if confirmed else 0
+
+    g.robot.runtime_run_traj = running
+    g.robot.runtime_stop_traj = pause
+    states = []
+    g.client.create_subscription(String, '/gento_control/status', lambda msg: states.append(json.loads(msg.data)), 10)
+    target = g.client.create_publisher(JointState, '/gento_control/left/target_joints', 1)
+    request = g.client.create_publisher(String, '/gento_driver/pause_left_j5', 1)
+    until(lambda: target.get_subscription_count() and request.get_subscription_count())
+    msg = JointState(name=JOINT_NAMES[:7], position=[0., 0., 0., 0., .02, 0., 0.])
+    msg.header.stamp = g.client.get_clock().now().to_msg()
+    target.publish(msg)
+    until(lambda: ('run', 1) in g.robot.calls)
+    request.publish(String(data='older-task'))
+    time.sleep(.1)
+    assert ('pause', 1) not in g.robot.calls
+    request.publish(String(data=g.control.task_id))
+    until(lambda: ('pause', 1) in g.robot.calls and not g.control.busy)
+    if confirmed:
+        until(lambda: any(s['state'] == 'paused' and s['terminal'] for s in states))
+        assert not g.driver.failed and not g.hardware.faulted and ('stop', 11) not in g.robot.calls
+        assert g.robot.ratios[0] == [5., 5.]
+        g.robot.runtime_run_traj = run
+        msg.header.stamp = g.client.get_clock().now().to_msg()
+        msg.position[4] = .04
+        target.publish(msg)
+        until(lambda: any(s['state'] == 'completed' for s in states))
+        assert g.robot.calls.count(('run', 1)) == 2
+    else:
+        assert g.driver.failed and ('stop', 11) in g.robot.calls

@@ -406,3 +406,9 @@ scene在接近、进给、姿态重试及回退中保留同一position2_y_m；co
 放置位置补偿：config/place.yaml新增place_left_offset_x/y/z_m、place_right_offset_x/y/z_m（实际为六个独立参数），单位米，默认均0.0（0mm），支持正负值并要求有限且在[-1,1]m内。按最终实际放置臂，在body_base下对视觉position1逐轴加偏移，再换算法兰目标；orientation不变，悬停/下降/回退共用同一补偿目标，5cm高度差保持，不重复叠加。place_target_received记录raw_workpiece_position、position_offset_m及补偿后workpiece_position。scene.launch.py默认加载并校验该文件，可用place_config_file覆盖路径；修改后重启scene生效。
 
 第二件Y超限（右臂Y≥0.05m、左臂Y<−0.05m；A1用position1.Y，A2/A3用position2.Y）向waitingforphoto发非retained纯文本no，保留持件计数与收件门控并继续等待；背面首件先过滤，合法目标才交接。
+
+### 右爪故障时暂停左臂调姿
+
+仅供 scene 内部使用。右爪首次 128 故障时，scene 向 `/gento_driver/pause_left_j5`（std_msgs/String）发送正在执行的左臂调姿任务 ID。driver 使用 StopTraj 停止匹配的单臂关节轨迹，确认轨迹状态为 0、关节稳定 0.5 秒并恢复速度比例后，driver 和 control 发布 paused。原任务终止，后续运动使用新任务 ID。停止失败时走原急停，scene 在 2.5 秒内未收到匹配的暂停终态也请求急停。`/gento_driver/stop` 仍然锁定，不能触发续跑。
+
+左臂解除内撑后执行 align_j5 时，若正在外夹的右爪首次报告同一命令的 128 故障且已失能，scene 保留剩余步骤并请求暂停本段轨迹。确认左臂停稳、右爪清错并重新使能且零位有效后，检查双臂及躯干反馈和左爪释放状态，按 holder_clamp_m 自动复夹一次。新命令触发电流保持后，从实测 J5 角重新规划至原目标，随后重新内撑。不检查独立工件在位信号，沿用故障前工件位姿，遇阻也能触发保持，无法识别掉件或滑移。清错及反馈等待上限为故障后 6 秒，复夹上限 15 秒。急停、未确认暂停、超时、再次故障或复夹失败均中止，不自动复位机械臂。

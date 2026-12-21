@@ -116,7 +116,7 @@ class Feedback(Node):
         if source=='driver':
             if state in ('validating','uploading','running'):self.trace['running']=True
             if state=='running':self.trace['executing']=True
-            if state in ('completed','fault','stopped'):
+            if state in ('completed','fault','stopped','paused'):
                 self.trace['terminal']=(received_at+.2,value)
         elif value.get('terminal') and not self.trace['running'] and not self.trace['terminal']:
             self.trace['terminal']=(received_at+.2,value)

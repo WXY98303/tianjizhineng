@@ -275,7 +275,12 @@ flowchart TD
         ALIGN_ROTATE --> ALIGN_EXIT["辅助臂张开40mm、退回、收至0mm<br/>双臂回pre、躯干回body_photo<br/>由辅助臂抓第二件"]
         ALIGN_EXIT --> SECOND_WAIT_STATE --> PHOTO_REQUEST
         ALIGN_CLAMP -. "空夹或异常" .-> ERROR
-        ALIGN_ROTATE -. "失去保持或超限" .-> ERROR
+        ALIGN_ROTATE -. "左臂 align_j5 执行中，右外夹首次故障 128" .-> PAUSE_J5["暂停并确认当前轨迹停稳<br/>等待右爪清错、使能及零位有效"]
+        PAUSE_J5 --> RECLAMP["按外夹目标复夹一次<br/>确认新命令电流保持，不检查工件在位信号"]
+        RECLAMP -- "从实测角度继续剩余 J5" --> ALIGN_ROTATE
+        PAUSE_J5 -. "未停稳、急停或恢复失败" .-> ERROR
+        RECLAMP -. "复夹失败或反馈异常" .-> ERROR
+        ALIGN_ROTATE -. "再次故障、其他失夹或超限" .-> ERROR
         A1_ORDER -- "第二件" --> SECOND_PRE --> SECOND_BODY_GATE
         SECOND_BODY_GATE -- "动过躯干" --> SECOND_PHOTO_BODY --> FINAL_BODY
         SECOND_BODY_GATE -- "未动过" --> FINAL_BODY

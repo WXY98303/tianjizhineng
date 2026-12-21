@@ -103,6 +103,7 @@ class Alignment:
         self.states = {}
         self.waiting_for_support = False
         self.command = None
+        self.recovery = None
 
     @property
     def turn_step(self):
@@ -127,6 +128,8 @@ class Alignment:
             node.place_actions.insert(0, ('grasp_home_lift', 'body'))
         node.place_actions.append(('align_owner', self.owner))
         self.owner_j5 = 0.
+        self.recovery_used = False
+        self.recovery = None
         self.turn_grip_id = None
         node.place_actions.append((f'plan_{self.owner}_turn', self.owner))
         node.place_actions.extend([
@@ -288,6 +291,9 @@ class Alignment:
         released = self.feedback(side)
         if not released.at_target or abs(released.position_m) > .002:
             raise ValueError('Inner grip must remain closed during J5 rotation')
+        self.segment_start = joints[4]
+        self.helper_joints = node.current_arm_joints(other(side))
+        self.release_id = released.command_id
         self.previous = self.waypoints.pop(0)
         if self.waypoints:
             node.place_actions.insert(1, ('align_j5', side))
@@ -365,3 +371,102 @@ class Alignment:
         if delta > self.max_error:
             raise ValueError(f'Placement correction {delta:.3f} deg exceeds {self.max_error} deg')
         return target
+
+
+class RightClampRecovery:
+    """One interruption of left align_j5. Never reset or retry a robot stop."""
+
+    def __init__(self, node):
+        self.task = node.waiting_task_id
+        self.started = time.monotonic()
+        self.paused = False
+        self.cleared = False
+        self.sent = None
+
+    def observe(self, node, side, state):
+        a = node.alignment
+        if not state.valid:
+            raise ValueError('Invalid gripper feedback during J5 recovery')
+        if side == 'left':
+            if (state.command_id != a.release_id or state.error_code or not state.enabled
+                    or not state.at_target or not math.isfinite(state.position_m) or abs(state.position_m) > .002):
+                raise ValueError('Left gripper no longer released during J5 recovery')
+            return
+        if (not self.cleared and state.command_id == a.support_id and
+                state.error_code == 128 and not state.enabled):
+            return
+        if state.error_code or not state.enabled or not state.homed:
+            raise ValueError('Right gripper did not recover or faulted again')
+        if state.command_id == a.support_id and not state.target_active:
+            if not self.cleared:
+                self.cleared = True
+                node.report('alignment_right_gripper_cleared', task_id=self.task)
+            return
+        if self.sent is None or state.command_id != a.support_id + 1:
+            raise ValueError('Unexpected right gripper command during J5 recovery')
+        if not a.current_hold(state) and (state.at_target or state.current_limit_reached):
+            raise ValueError('Right reclamp did not establish current hold')
+
+    def check_pose(self, node):
+        a = node.alignment
+        left = node.current_arm_joints('left')
+        right = node.current_arm_joints('right')
+        body = node.current_body_joints()
+        if left is None or right is None or body is None or a.helper_joints is None:
+            raise ValueError('Missing fresh joint feedback during J5 recovery')
+        low, high = sorted((a.segment_start, a.previous))
+        if (not low - .005 <= left[4] <= high + .005 or max(map(abs, body)) > .005
+                or any(abs(x-y) > .005 for x, y in zip(right, a.helper_joints))
+                or any(abs(left[i]-a.transition['left'][i]) > .005 for i in (0, 1, 2, 3, 5, 6))):
+            raise ValueError('Arm or torso moved outside interrupted J5 segment')
+        return left[4]
+
+    def advance(self, node):
+        a = node.alignment
+        now = time.monotonic()
+        if not self.paused:
+            if now - self.started > 2.5:
+                raise ValueError('No confirmed J5 pause')
+            return False
+        if self.sent is None and now - self.started > 6.:
+            raise ValueError('Right gripper clear or fresh feedback timed out')
+        if not self.cleared:
+            return False
+        # Serial polling blocks both sides while the gripper clears the fault.
+        if self.sent is None:
+            for side in ('left', 'right'):
+                stamp, _ = a.states[side]
+                if stamp <= self.started or now - stamp >= a.GRIPPER_TIMEOUT_S:
+                    return False
+        left = a.feedback('left')
+        right = a.feedback('right')
+        self.observe(node, 'left', left)
+        self.observe(node, 'right', right)
+        j5 = self.check_pose(node)
+        if self.sent is None:
+            if not node.send_gripper('right', a.clamp, 'holder_reclamp'):
+                raise ValueError('Cannot request right reclamp')
+            node.state = 'alignment_recovery'
+            self.sent = now
+            return False
+        if now - self.sent > 15.:
+            raise ValueError('Right reclamp timed out')
+        if right.command_id != a.support_id + 1 or not a.current_hold(right):
+            return False
+        # The interrupted segment and possibly its successor are already queued.
+        while node.place_actions and node.place_actions[0] == ('align_j5', 'left'):
+            node.place_actions.pop(0)
+        if not node.place_actions or node.place_actions[0] != ('owner_regrasp', 'left'):
+            raise ValueError('Unexpected interrupted alignment sequence')
+        a.previous = j5
+        if abs(a.goal - j5) > .005:
+            a.waypoints = joint5_restore_waypoints(j5, math.degrees(j5 - a.goal))
+            node.place_actions.insert(0, ('align_j5', 'left'))
+        a.support_id = right.command_id
+        node.gripper_pending = None
+        node.place_step = None
+        node.last_task_id = self.task
+        node.waiting_task_id = None
+        a.recovery = None
+        node.report('alignment_right_reclamped', command_id=a.support_id, j5_rad=j5, goal_rad=a.goal)
+        return True
