@@ -40,7 +40,7 @@ def test_vertical_label_forces_a2_and_threshold_is_configurable():
     with pytest.raises(ValueError, match='unit quaternion'):
         classify_grasp('无遮挡正面', (0., 0., 0., 0.))
     with pytest.raises(ValueError, match='Unsupported'):
-        classify_grasp('有遮挡正面', q)
+        classify_grasp('有遮挡侧面', q)
 
 
 def payload(side='left', label='无遮挡正面', tilt=60.):
@@ -416,7 +416,8 @@ def test_occluded_a1_drops_and_rephotos_without_attachment(monkeypatch, label, s
     VisionTargets, scene, sent, reports = make_scene(monkeypatch, side, second)
     scene.workpiece_range = dict(x_min=.46, x_max=.98, y_min=-.25, y_max=.25)
     counts, faces, attachments = scene.front_grasp_arms.copy(), scene.workpiece_faces.copy(), scene.workpiece_attachments.copy()
-    scene.queue = payload(side, label, 60.)
+    scene.grasp_tilt_threshold_deg = 25.
+    scene.queue = payload(side, label, 24.99)
     VisionTargets.tick(scene)
     assert scene.grasp_flow == 'A1' and scene.occluded_grasp
     for task in range(35):
@@ -777,3 +778,22 @@ def test_ik_recovery_no_publish_failure_keeps_gate_closed(monkeypatch, side):
         'state': 'completed', 'task_id': 'recovery-photo'})))
     assert scene.state == 'fault' and not scene.grasp_photo_ready
     assert not any(event == 'ik_recovery_completed' for event, _ in reports)
+
+
+@pytest.mark.parametrize('label', ['有遮挡正面', '有遮挡背面'])
+@pytest.mark.parametrize('angle', [25., 43.593])
+@pytest.mark.parametrize('mode', ['stir', 'grasp'])
+def test_occluded_high_tilt_uses_a2(monkeypatch, label, angle, mode):
+    node, scene, sent, reports = make_scene(monkeypatch, 'left')
+    scene.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
+    scene.grasp_tilt_threshold_deg = 25.
+    scene.grasp_process = mode
+    data = json.loads(payload('left', label, angle))
+    data['position1']['y'] = -.15
+    data['position2']['y'] = .21175
+    scene.queue = json.dumps(data).encode()
+    node.tick(scene)
+    assert scene.grasp_flow == 'A2' and not scene.occluded_grasp
+    assert scene.vision_label == label
+    assert len(scene.targets) == (2 if mode == 'grasp' else 8)
+    assert all(t[0] == 'left' for t in scene.targets)

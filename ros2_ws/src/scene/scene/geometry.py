@@ -161,7 +161,7 @@ def rotate_vector(q, vector):
 
 def classify_grasp(label, orientation, threshold_deg=30.):
     """Compare the unoriented workpiece Z axis with body_base Z (0..90 deg)."""
-    if label not in ('无遮挡正面', '无遮挡背面'):
+    if label not in ('无遮挡正面', '无遮挡背面', '有遮挡正面', '有遮挡背面'):
         raise ValueError(f'Unsupported grasp label: {label}')
     if not math.isfinite(threshold_deg) or not 0. < threshold_deg <= 90.:
         raise ValueError('grasp_tilt_threshold_deg must be in (0, 90]')

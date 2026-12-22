@@ -2975,12 +2975,11 @@ class VisionTargets(Node):
             outside_range = (bounds is not None and
                              position2_in_range(dict(zip('xyz', range_position)), bounds) is False)
             occluded = label in ('有遮挡正面', '有遮挡背面')
-            # Evaluate the new exception before the old outside/occluded rejection.
-            _, candidate_tilt = classify_grasp(label.replace('有遮挡', '无遮挡'), parsed[0][1],
-                                              getattr(self, 'grasp_tilt_threshold_deg', 30.))
+            flow, tilt_deg = classify_grasp(label, parsed[0][1],
+                                            getattr(self, 'grasp_tilt_threshold_deg', 30.))
             outside_tilt_threshold = getattr(self, 'outside_grasp_tilt_threshold_deg', 45.)
             elbow_a1 = (range_position is not None and
-                        outside_y_a1(range_position, parsed[0][1], bounds, candidate_tilt,
+                        outside_y_a1(range_position, parsed[0][1], bounds, tilt_deg,
                                      outside_tilt_threshold,
                                      positive_y_heading_min_deg=getattr(
                                          self, 'outside_a1_positive_y_heading_min_deg', 2.),
@@ -2991,10 +2990,7 @@ class VisionTargets(Node):
                 if not self.dry_run:
                     VisionTargets.notify_ignored_target(self)
                 return
-            classification_label = label.replace('有遮挡', '无遮挡') if occluded else label
-            flow, tilt_deg = classify_grasp(classification_label, parsed[0][1],
-                                            getattr(self, 'grasp_tilt_threshold_deg', 30.))
-            if occluded:
+            if occluded and elbow_a1:
                 flow = 'A1'
             is_a3 = (bounds is not None and label in ('无遮挡正面', '无遮挡背面') and
                           bounds['x_min'] <= range_position[0] <= bounds['x_max'] and
@@ -3085,7 +3081,7 @@ class VisionTargets(Node):
                             position2_y_m=range_position[1], high_side_y_m=edge[1],
                             label=label, diameter_m=target_diameter, edge_m=edge)
             self.outside_elbow_grasp = elbow_a1
-            self.occluded_grasp = occluded
+            self.occluded_grasp = occluded and flow == 'A1'
             self.outside_low_grasp = outside_low
             routed = route_targets(parsed, label=label)
             if not routed:
@@ -3285,7 +3281,7 @@ class VisionTargets(Node):
                     for _, position, orientation, _ in self.targets:
                         self.report('previewed', flange_position=position,
                                     flange_orientation=orientation, flow=flow, tilt_deg=tilt_deg)
-                if occluded:
+                if self.occluded_grasp:
                     self.report('occluded_previewed', gripper_positions_m=[getattr(self, 'a1_grasp_opening_m', .020), 0.],
                                 attach=False, count=False, rephoto=True)
                 if flow in ('A2', 'A3') and not self.pick_opening:

@@ -44,7 +44,7 @@ flowchart TD
         FLOW_GATE{"范围内 α≥角度阈值？<br/>竖直标签忽略<br/>grasp_tilt_threshold_deg 默认 25.0°<br/>α=25° 归入 A2"}
         FLOW_A1["记录 flow=A1、tilt_deg=α<br/>正常正面/背面，范围内且 α 低于阈值"]
         FLOW_A2{"A2：position2 存在且非全零？<br/>位置及姿态均已通过解析校验"}
-        FLOW_A2_OK["记录flow=A2、tilt_deg=α<br/>position2为162mm圆心，按position2.Y首次选臂<br/>0mm闭合后执行八目标拨动，再pre/0/body_photo复拍<br/>不附着、不计数；无J4增量"]
+        FLOW_A2_OK["记录flow=A2、tilt_deg=α<br/>position2为162mm圆心，按position2.Y首次选臂<br/>按grasp_process外夹或拨动，完成后复拍<br/>不附着、不计数；无J4增量"]
         TARGET_STAGE{"本轮等待第一件还是第二件？"}
         PHOTO_REQUEST --> VISION_WAIT
         VISION_WAIT --> MESSAGE_GATE
@@ -63,8 +63,10 @@ flowchart TD
         ELBOW_EXCEPTION -- "否：遮挡" --> OCCLUDED_RANGE
         OCCLUDED_RANGE{"position2.X/Y范围内且目标有效、position2非全零？"}
         OCCLUDED_RANGE -- "越界：发送no并保持等待" --> VISION_WAIT
-        OCCLUDED_RANGE -- "有效且范围内" --> OCCLUDED_A1
-        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→内撑确认电流保持<br/>正背面均先直线回position1，到位后躯干上升6cm<br/>到位→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
+        OCCLUDED_RANGE -- "有效且范围内" --> OCC_TILT{"α ≥ grasp_tilt_threshold_deg？"}
+        OCC_TILT -- "是" --> FLOW_A2
+        OCC_TILT -- "否" --> OCCLUDED_A1
+        OCCLUDED_A1["使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→内撑确认电流保持<br/>正背面均先直线回position1，到位后躯干上升6cm<br/>到位→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
         OCCLUDED_A1 --> VISION_WAIT
         RANGE_GATE -- "越界" --> OUTSIDE_A2_GATE
         OUTSIDE_A2_GATE{"position2仅Y越界且X范围内<br/>无遮挡正面/背面<br/>α>outside_grasp_tilt_threshold_deg（默认40°）？"}
