@@ -823,6 +823,8 @@ class VisionTargets(Node):
         pick_close = step.endswith('_pick_close')
         if pick_close and message.command_id == self.pick_open_id:
             return
+        if step.endswith('_pick_release') and message.command_id == self.pick_hold_id:
+            return
         contact = pick_close or inner_grip or step in ('holder_clamp', 'owner_regrasp')
         at_target = (not contact and message.at_target and
                      abs(message.position_m - target) <= .002 and
@@ -890,7 +892,7 @@ class VisionTargets(Node):
             self.state = 'next'
             self.next_at = time.monotonic() + .2
             return
-        if step.endswith('_pick_reset'):
+        if step.endswith('_pick_release'):
             # If the arm is still moving, its completion advances the queue.
             if self.state == 'gripper_waiting':
                 self.state = 'next'
@@ -904,8 +906,6 @@ class VisionTargets(Node):
             self.pick_hold_id = message.command_id
             self.post_grasp_targets = [
                 (f'{side}_pick_lift', 'cartesian', None, None),
-                (f'{side}_pick_shift', 'body_pose', None, None),
-                (f'{side}_pick_release', 'gripper', self.pick_opening, None),
                 (f'{side}_pick_pre', 'joints', self.arm_positions['pre', side], None),
                 VisionTargets.photo_target(self, 'a2_body_photo_restore'),
             ]
@@ -931,7 +931,7 @@ class VisionTargets(Node):
             ]
             self.state = 'next'
             self.next_at = time.monotonic() + .2
-        elif step in ('left_pick_release', 'right_pick_release', 'left_a2_reset', 'right_a2_reset',
+        elif step in ('left_a2_reset', 'right_a2_reset',
                       'left_occluded_release', 'right_occluded_release'):
             self.post_grasp_targets.pop(0)
             self.state = 'next'
@@ -1098,7 +1098,7 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
-        if step.endswith(('_pick_lift', '_pick_shift')):
+        if step.endswith('_pick_lift'):
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id or
@@ -1107,20 +1107,14 @@ class VisionTargets(Node):
                 self.state = 'fault'
                 self.report('rejected', reason=f'Missing fresh current hold or 0 mm confirmation at {step}')
                 return False
-            lift = step.endswith('_pick_lift')
-            if lift:
-                current = self.current_arm_pose(side)
-            else:
-                body = self.body_pose_feedback
-                current = body[0] if body and time.monotonic() - body[1] <= .5 else None
+            current = self.current_arm_pose(side)
             if current is None:
                 self.post_grasp_targets.clear()
                 self.state = 'fault'
                 self.report('rejected', reason=f'Missing fresh pose at {step}')
                 return False
             pos = current.pose.position
-            dy = .050 if side == 'right' else -.050
-            target = (pos.x, pos.y, pos.z + .050) if lift else (pos.x, pos.y + dy, pos.z)
+            target = (pos.x, pos.y, pos.z + .050)
             orientation = tuple(getattr(current.pose.orientation, axis) for axis in 'xyzw')
         if mode == 'gripper':
             return self.send_gripper(side, target, step)
@@ -1192,14 +1186,14 @@ class VisionTargets(Node):
         self.state = 'waiting'
         if constrained:
             message = VisionTargets.elbow_message(self, message)
-        reset = step.endswith('_pick_pre')
-        if reset and self.gripper_publishers[side].get_subscription_count() == 0:
+        release = step.endswith('_pick_pre')
+        if release and self.gripper_publishers[side].get_subscription_count() == 0:
             self.state = 'fault'
             self.report('rejected', reason=f'No {side} gripper subscriber before return to pre')
             return False
         publisher.publish(message)
-        if reset:
-            if not self.send_gripper(side, 0., f'{side}_pick_reset'):
+        if release:
+            if not self.send_gripper(side, self.pick_opening, f'{side}_pick_release'):
                 return False
             # Keep accepting arm status while the gripper moves in parallel.
             self.state = 'waiting'
@@ -2824,9 +2818,9 @@ class VisionTargets(Node):
                 self.state = 'fault'
                 self.report('rejected', reason=f'{sequence} grippers did not both reach 0 mm within 15 s')
             return
-        parallel_reset = (self.state == 'waiting' and getattr(self, 'gripper_pending', None)
-                          and self.gripper_pending[2].endswith('_pick_reset'))
-        if self.state == 'gripper_waiting' or parallel_reset:
+        parallel_release = (self.state == 'waiting' and getattr(self, 'gripper_pending', None)
+                          and self.gripper_pending[2].endswith('_pick_release'))
+        if self.state == 'gripper_waiting' or parallel_release:
             sent_at = self.gripper_pending[3]
             if time.monotonic() - sent_at > 15.:
                 self.gripper_pending = None
@@ -3217,7 +3211,7 @@ class VisionTargets(Node):
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
                     self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
-                                lift_m=.050, shift_y_m=.050 if side == 'right' else -.050)
+                                lift_m=.050, release_with_pre=True)
                 elif is_a3:
                     start = (edge if label == '无遮挡背面' else
                         high_side_inset(position2, parsed[0][1],
@@ -3279,7 +3273,7 @@ class VisionTargets(Node):
                                 j6_target_rad=VisionTargets.j6_target(self, routed[0][0]))
                 if self.pick_opening:
                     self.report('adjust_pick_previewed', gripper_positions_m=[
-                        self.pick_opening, 0., self.pick_opening, 0.], rephoto=True)
+                        self.pick_opening, 0., self.pick_opening], rephoto=True)
                 elif is_a3:
                     self.report('outside_a3_previewed', tip_target_m=self.targets[0][3],
                                 orientation_source='fresh_feedback_after_high_inclination_preset',

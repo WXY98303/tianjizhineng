@@ -1,6 +1,5 @@
 import json
 import math
-import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -32,10 +31,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
     opens = []
     for task in range(40):
-        s.body_pose_feedback = (s.current_arm_pose(side), time.monotonic())
         if s.state == 'waiting' and s.gripper_pending:
             assert [item[0] for item in sent[-2:]] == [side + '_joints', side + '_gripper']
-            assert sent[-1][1].position_m == 0.
+            assert sent[-1][1].position_m == width
             if back:  # Arm completes first.
                 advance(node, s, task)
                 assert s.state == 'gripper_waiting'
@@ -58,20 +56,19 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
                     msg.position_m = msg.target_position_m = .018
                     msg.at_target = False
             node.on_gripper_state(s, side, msg)
-            if step.endswith('_pick_reset') and not back:
+            if step.endswith('_pick_release') and not back:
                 assert s.state == 'waiting'
         else:
             advance(node, s, task)
         if s.grasp_photo_ready:
             break
-    assert opens == [width, 0., width, 0.]
+    assert opens == [width, 0., width]
     assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
     assert s.attached_workpiece == previous
     names = [item[0] for item in sent]
     line = 'line' if outside else side + '_pose'
-    assert names[:8] == ([side + '_joints', line] if outside else [side + '_ptp']) + [
-        side + '_gripper', line, side + '_gripper', line, 'body_pose', side + '_gripper',
-    ] + ([] if outside else [side + '_joints'])
-    lift = sent[names.index('body_pose') - 1][1]
+    assert names == ([side + '_joints', line] if outside else [side + '_ptp']) + [
+        side + '_gripper', line, side + '_gripper', line, side + '_joints',
+        side + '_gripper', 'body_pose', 'mqtt']
+    lift = sent[-5][1]
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
-    assert sent[names.index('body_pose')][1].pose.position.y == pytest.approx(.1 if side == 'left' else .2)
