@@ -32,25 +32,34 @@ def test_pick_adjust(monkeypatch, side, outside, back):
     opens = []
     for task in range(40):
         s.body_pose_feedback = (s.current_arm_pose(side), time.monotonic())
-        if s.state == 'gripper_waiting':
+        if s.state == 'waiting' and s.gripper_pending:
+            assert [item[0] for item in sent[-2:]] == [side + '_joints', side + '_gripper']
+            assert sent[-1][1].position_m == 0.
+            if back:  # Arm completes first.
+                advance(node, s, task)
+                assert s.state == 'gripper_waiting'
+                continue
+        if s.gripper_pending:
             arm, target, step, stamp = s.gripper_pending
             opens.append(target)
             s.gripper_pending = (arm, target, step, stamp - 1.)
             msg = NS(stamp=NS(sec=1, nanosec=0), valid=True, enabled=True, error_code=0, command_id=len(opens),
                      position_m=target, target_position_m=target, at_target=True,
                      target_active=True, current_limit_reached=False, holding_position=False)
-            if target == 0.:
+            if step.endswith('_pick_close'):
                 node.on_gripper_state(s, side, msg)
                 assert s.state == 'gripper_waiting'
                 msg.current_limit_reached = msg.holding_position = True
                 msg.position_m = msg.target_position_m = .018
                 msg.at_target = False
             node.on_gripper_state(s, side, msg)
+            if step.endswith('_pick_reset') and not back:
+                assert s.state == 'waiting'
         else:
             advance(node, s, task)
         if s.grasp_photo_ready:
             break
-    assert opens == [width, 0., width]
+    assert opens == [width, 0., width, 0.]
     assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
     assert s.attached_workpiece == previous
     names = [item[0] for item in sent]
