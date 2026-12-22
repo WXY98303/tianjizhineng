@@ -10,7 +10,8 @@ from test_a2 import advance, make_scene, payload
 @pytest.mark.parametrize('side', ['left', 'right'])
 @pytest.mark.parametrize('outside', [False, True])
 @pytest.mark.parametrize('back', [False, True])
-def test_pick_adjust(monkeypatch, side, outside, back):
+@pytest.mark.parametrize('empty', [False, True])
+def test_pick_adjust(monkeypatch, side, outside, back, empty):
     node, s, sent, reports = make_scene(monkeypatch, side, second=True)
     previous = s.attached_workpiece
     s.grasp_process = 'grasp'
@@ -47,11 +48,15 @@ def test_pick_adjust(monkeypatch, side, outside, back):
                      position_m=target, target_position_m=target, at_target=True,
                      target_active=True, current_limit_reached=False, holding_position=False)
             if step.endswith('_pick_close'):
+                msg.position_m = .008
                 node.on_gripper_state(s, side, msg)
                 assert s.state == 'gripper_waiting'
-                msg.current_limit_reached = msg.holding_position = True
-                msg.position_m = msg.target_position_m = .018
-                msg.at_target = False
+                if empty:
+                    msg.position_m = .0001
+                else:
+                    msg.current_limit_reached = msg.holding_position = True
+                    msg.position_m = msg.target_position_m = .018
+                    msg.at_target = False
             node.on_gripper_state(s, side, msg)
             if step.endswith('_pick_reset') and not back:
                 assert s.state == 'waiting'

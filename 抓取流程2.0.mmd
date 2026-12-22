@@ -194,7 +194,7 @@ flowchart TD
         OUTSIDE_PRE --> FLANGE_GOAL
         OUTSIDE_PRE -. "拒绝/故障/停止/超时" .-> ERROR
         MOTION_FLOW -- "grasp：A2 或 A3" --> PICK_H["A2 大圆，A3 高倾角预备位后正面大圆、背面小圆<br/>真实高侧上方40mm后张开50mm，A3背面30mm后张开40mm"]
-        PICK_H --> PICK_DOWN["到高侧下方10mm，闭合至0mm，等待电流保持"]
+        PICK_H --> PICK_DOWN["到高侧下方10mm，闭合至0mm，电流保持或0mm到位均继续"]
         PICK_DOWN --> PICK_MOVE["抬升50mm，躯干Y右臂+50mm、左臂−50mm"]
         PICK_MOVE --> PICK_RELEASE["恢复张开宽度，到位后操作臂回pre并同时闭爪至0mm，等待双方到位"] --> A2_BODY
         PICK_DOWN -. "超时或故障" .-> ERROR
