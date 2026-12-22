@@ -193,8 +193,13 @@ flowchart TD
         OUTSIDE_PRE["按最终操作臂到同侧关节预备位<br/>右臂outside_grasp_right，左臂outside_grasp_left<br/>首次A1选臂仍用position1.Y<br/>角度来自arm_positions_1216.json，等待任务completed<br/>每条新目标一次，重试/进给/回退不重复"]
         OUTSIDE_PRE --> FLANGE_GOAL
         OUTSIDE_PRE -. "拒绝/故障/停止/超时" .-> ERROR
-        MOTION_FLOW -- "A2：范围内八点" --> A2_OPEN --> A2_HOVER
-        MOTION_FLOW -- "A3：仅Y越界高倾角正/背面" --> HIGH_PRE
+        MOTION_FLOW -- "grasp：A2 或 A3" --> PICK_H["A2 大圆，A3 高倾角预备位后正面大圆、背面小圆<br/>真实高侧上方40mm后张开50mm，A3背面30mm后张开40mm"]
+        PICK_H --> PICK_DOWN["到高侧下方10mm，闭合至0mm，等待电流保持"]
+        PICK_DOWN --> PICK_MOVE["抬升50mm，躯干Y右臂+50mm、左臂−50mm"]
+        PICK_MOVE --> PICK_RELEASE["恢复张开宽度，到位后操作臂回pre"] --> A2_BODY
+        PICK_DOWN -. "超时或故障" .-> ERROR
+        MOTION_FLOW -- "stir A2：范围内八点" --> A2_OPEN --> A2_HOVER
+        MOTION_FLOW -- "stir A3：仅Y越界高倾角正/背面" --> HIGH_PRE
         HIGH_PRE["本臂outside_grasp_left/right_high_inclination<br/>等待完成，每条目标一次；夹爪0mm到位"]
         HIGH_PRE --> HIGH_LINE
         HIGH_LINE["读取新鲜实际法兰姿态并固定<br/>工具尖端直线到目标T正上方30mm<br/>正面大圆高侧内10mm；背面小圆筒真实高侧<br/>target_pose_elbow，保留两项Y边界<br/>不搜索绕Z姿态，完成后才下降"]

@@ -1,0 +1,63 @@
+import json
+import math
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+from test_a2 import advance, make_scene, payload
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('outside', [False, True])
+@pytest.mark.parametrize('back', [False, True])
+def test_pick_adjust(monkeypatch, side, outside, back):
+    node, s, sent, reports = make_scene(monkeypatch, side, second=True)
+    previous = s.attached_workpiece
+    s.grasp_process = 'grasp'
+    s.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
+    s.get_clock = lambda: NS(now=lambda: NS(nanoseconds=10**9, to_msg=lambda: NS(sec=1, nanosec=0)))
+    s.elbow_target_publishers = {side: NS(get_subscription_count=lambda: 1,
+                                          publish=lambda m: sent.append(('line', m)))}
+    data = json.loads(payload(side, '无遮挡背面' if back else '无遮挡正面'))
+    if outside:
+        data['position2']['y'] *= 2
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    small = outside and back
+    width = .04 if small else .05
+    radius = .04 if small else .081
+    z = .5 + radius * math.sin(math.pi / 3)
+    assert [t[3][2] for t in s.targets] == pytest.approx([z + (.03 if small else .04), z - .01])
+    assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
+    opens = []
+    for task in range(40):
+        s.body_pose_feedback = (s.current_arm_pose(side), time.monotonic())
+        if s.state == 'gripper_waiting':
+            arm, target, step, stamp = s.gripper_pending
+            opens.append(target)
+            s.gripper_pending = (arm, target, step, stamp - 1.)
+            msg = NS(stamp=NS(sec=1, nanosec=0), valid=True, enabled=True, error_code=0, command_id=len(opens),
+                     position_m=target, target_position_m=target, at_target=True,
+                     target_active=True, current_limit_reached=False, holding_position=False)
+            if target == 0.:
+                node.on_gripper_state(s, side, msg)
+                assert s.state == 'gripper_waiting'
+                msg.current_limit_reached = msg.holding_position = True
+                msg.position_m = msg.target_position_m = .018
+                msg.at_target = False
+            node.on_gripper_state(s, side, msg)
+        else:
+            advance(node, s, task)
+        if s.grasp_photo_ready:
+            break
+    assert opens == [width, 0., width]
+    assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
+    assert s.attached_workpiece == previous
+    names = [item[0] for item in sent]
+    line = 'line' if outside else side + '_pose'
+    assert names[:8] == ([side + '_joints', line] if outside else [side + '_ptp']) + [
+        side + '_gripper', line, side + '_gripper', line, 'body_pose', side + '_gripper',
+    ] + ([] if outside else [side + '_joints'])
+    lift = sent[names.index('body_pose') - 1][1]
+    assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
+    assert sent[names.index('body_pose')][1].pose.position.y == pytest.approx(.1 if side == 'left' else .2)

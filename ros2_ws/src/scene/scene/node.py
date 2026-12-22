@@ -1,4 +1,5 @@
 """Convert MQTT object poses in body_base to sequential flange targets."""
+import yaml
 import copy
 import base64
 import json
@@ -185,6 +186,13 @@ class VisionTargets(Node):
             self.left_post_grasp_joints = tuple(float(v) for v in joint_values)
         except (TypeError, ValueError) as exc:
             raise ValueError(f'Invalid left_post_grasp_joints: {exc}') from exc
+        self.declare_parameter('grasp_config_file',
+                               str(Path(get_package_share_directory('scene')) / 'config' / 'grasp.yaml'))
+        config = yaml.safe_load(Path(self.get_parameter('grasp_config_file').value).read_text())
+        self.grasp_process = config['grasp_process']
+        if self.grasp_process not in ('stir', 'grasp'):
+            raise ValueError('grasp_process must be stir or grasp')
+        self.get_logger().info(f'A2/A3 grasp_process={self.grasp_process}')
         self.grasp_photo_preset, photos = load_photo_config(self.get_parameter('photo_position_file').value)
         self.arm_positions = load_arm_positions(self.get_parameter('arm_positions_file').value, photos)
         self.workpiece_range = load_workpiece_range(self.get_parameter('workpiece_range_file').value)
@@ -253,6 +261,7 @@ class VisionTargets(Node):
         self.grasp_target = None
         self.vision_label = None
         self.grasp_flow = 'A1'
+        self.pick_opening = None
         self.a2_gripper_opened = False
         self.a2_wait_state = 'idle'
         self.body_pre_grasp_pending = False
@@ -717,12 +726,14 @@ class VisionTargets(Node):
 
     def on_gripper_state(self, side, message):
         alignment = getattr(self, 'alignment', None)
-        if alignment:
+        picking = getattr(self, 'pick_opening', None) and side == self.pick_side
+        if alignment or picking:
             # Reject delayed samples even if the callback itself just ran.
             stamp_ns = message.stamp.sec * 10**9 + message.stamp.nanosec
             age_ns = self.get_clock().now().nanoseconds - stamp_ns
             if not 0 <= age_ns < Alignment.GRIPPER_TIMEOUT_S * 10**9:
                 return
+        if alignment:
             monitoring = self.place_active and alignment.support_id is not None and side != alignment.owner
             try:
                 if alignment.recovery is not None:
@@ -757,6 +768,9 @@ class VisionTargets(Node):
             except ValueError as exc:
                 VisionTargets.fail_alignment(self, str(exc))
                 return
+        if picking:
+            self.pick_feedback = ((time.monotonic() - age_ns * 1e-9, message)
+                                  if message.valid and message.enabled and not message.error_code else None)
         if side in getattr(self, 'parallel_gripper_pending', {}):
             sent_at = self.parallel_gripper_pending[side]
             if time.monotonic() - sent_at < .1:
@@ -806,11 +820,14 @@ class VisionTargets(Node):
             'left_grasp', 'right_grasp', 'right_direct_grasp', 'left_handover_grasp',
             'left_occluded_grasp', 'right_occluded_grasp',
             'place_handover_grasp_left', 'place_handover_grasp_right')
-        contact = inner_grip or step in ('holder_clamp', 'owner_regrasp')
+        pick_close = step.endswith('_pick_close')
+        if pick_close and message.command_id == self.pick_open_id:
+            return
+        contact = pick_close or inner_grip or step in ('holder_clamp', 'owner_regrasp')
         at_target = (not contact and message.at_target and
                      abs(message.position_m - target) <= .002 and
                      abs(message.target_position_m - target) <= .002)
-        held_by_current_limit = inner_grip and Alignment.current_hold(message)
+        held_by_current_limit = (inner_grip or pick_close) and Alignment.current_hold(message)
         if alignment and alignment.command is not None:
             try:
                 if not alignment.grip_done(self, step, side, message, at_target):
@@ -873,7 +890,22 @@ class VisionTargets(Node):
             self.state = 'next'
             self.next_at = time.monotonic() + .2
             return
-        if step in ('left_a2_open', 'right_a2_open'):
+        if step.endswith('_pick_open'):
+            self.pick_open_id = message.command_id
+            self.state = 'next'
+            self.next_at = time.monotonic() + .2
+        elif pick_close:
+            self.pick_hold_id = message.command_id
+            self.post_grasp_targets = [
+                (f'{side}_pick_lift', 'cartesian', None, None),
+                (f'{side}_pick_shift', 'body_pose', None, None),
+                (f'{side}_pick_release', 'gripper', self.pick_opening, None),
+                (f'{side}_pick_pre', 'joints', self.arm_positions['pre', side], None),
+                VisionTargets.photo_target(self, 'a2_body_photo_restore'),
+            ]
+            self.state = 'next'
+            self.next_at = time.monotonic() + .2
+        elif step in ('left_a2_open', 'right_a2_open'):
             self.a2_gripper_opened = True
             self.state = 'next'
             self.next_at = time.monotonic() + .2
@@ -889,7 +921,7 @@ class VisionTargets(Node):
             ]
             self.state = 'next'
             self.next_at = time.monotonic() + .2
-        elif step in ('left_a2_reset', 'right_a2_reset',
+        elif step in ('left_pick_release', 'right_pick_release', 'left_a2_reset', 'right_a2_reset',
                       'left_occluded_release', 'right_occluded_release'):
             self.post_grasp_targets.pop(0)
             self.state = 'next'
@@ -1002,6 +1034,13 @@ class VisionTargets(Node):
     def capture_right_attachment(self):
         VisionTargets.capture_attachment(self, 'right')
 
+    def pick_after_motion(self, side):
+        self.grasp_target = None
+        if self.targets:
+            self.send_gripper(side, self.pick_opening, f'{side}_pick_open')
+        else:
+            self.send_gripper(side, 0., f'{side}_pick_close')
+
     def finish_a2_push(self, side, position, orientation):
         self.grasp_target = None
         self.post_grasp_targets = [
@@ -1049,6 +1088,30 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
+        if step.endswith(('_pick_lift', '_pick_shift')):
+            feedback = getattr(self, 'pick_feedback', None)
+            if (not feedback or time.monotonic() - feedback[0] >= 1. or
+                    feedback[1].command_id != self.pick_hold_id or
+                    not Alignment.current_hold(feedback[1])):
+                self.post_grasp_targets.clear()
+                self.state = 'fault'
+                self.report('rejected', reason=f'Missing fresh current hold at {step}')
+                return False
+            lift = step.endswith('_pick_lift')
+            if lift:
+                current = self.current_arm_pose(side)
+            else:
+                body = self.body_pose_feedback
+                current = body[0] if body and time.monotonic() - body[1] <= .5 else None
+            if current is None:
+                self.post_grasp_targets.clear()
+                self.state = 'fault'
+                self.report('rejected', reason=f'Missing fresh pose at {step}')
+                return False
+            pos = current.pose.position
+            dy = .050 if side == 'right' else -.050
+            target = (pos.x, pos.y, pos.z + .050) if lift else (pos.x, pos.y + dy, pos.z)
+            orientation = tuple(getattr(current.pose.orientation, axis) for axis in 'xyzw')
         if mode == 'gripper':
             return self.send_gripper(side, target, step)
         if step in ('right_approach', 'left_approach'):
@@ -1087,9 +1150,11 @@ class VisionTargets(Node):
                      self.joint_publishers[side] if mode == 'joints' else
                      self.ptp_publishers[side] if mode == 'ptp' else
                      self.target_publishers[side])
-        if (getattr(self, 'outside_elbow_grasp', False) and mode == 'cartesian'
-                and step in ('retreat', 'left_retreat', 'right_retreat',
-                             'left_occluded_retreat', 'right_occluded_retreat')):
+        constrained = ((getattr(self, 'outside_elbow_grasp', False) and mode == 'cartesian'
+                        and step in ('retreat', 'left_retreat', 'right_retreat',
+                                     'left_occluded_retreat', 'right_occluded_retreat'))
+                       or (step.endswith('_pick_lift') and getattr(self, 'a3_grasp', False)))
+        if constrained:
             publisher = self.elbow_target_publishers[side]
         if publisher.get_subscription_count() == 0:
             self.post_grasp_targets.clear()
@@ -1114,9 +1179,7 @@ class VisionTargets(Node):
         self.saw_motion = False
         self.sent_at = time.monotonic()
         self.state = 'waiting'
-        if (getattr(self, 'outside_elbow_grasp', False) and mode == 'cartesian'
-                and step in ('retreat', 'left_retreat', 'right_retreat',
-                             'left_occluded_retreat', 'right_occluded_retreat')):
+        if constrained:
             message = VisionTargets.elbow_message(self, message)
         publisher.publish(message)
         details = {'arm': 'body' if mode in ('body_joints', 'body_pose', 'body_pose_ptp') else side,
@@ -1416,6 +1479,7 @@ class VisionTargets(Node):
         self.back_second_skip = False
         self.back_second_y = None
         self.grasp_flow = 'A1'
+        self.pick_opening = None
         self.a2_gripper_opened = False
         self.a2_wait_state = 'idle'
         self.start_sequence_stage = 'start_grippers'
@@ -2186,7 +2250,11 @@ class VisionTargets(Node):
                 self.last_task_id = task_id
                 self.a3_motion_pending = False
                 side = self.targets[0][0]
-                if self.a3_stage in ('translate', 'descend'):
+                if getattr(self, 'pick_opening', None):
+                    self.targets.pop(0)
+                    self.a3_stage = 'descend' if self.targets else 'done'
+                    VisionTargets.pick_after_motion(self, side)
+                elif self.a3_stage in ('translate', 'descend'):
                     completed_stage = self.a3_stage
                     self.a3_stage = 'descend' if completed_stage == 'translate' else 'zero_j7'
                     self.state = 'next'
@@ -2441,6 +2509,7 @@ class VisionTargets(Node):
                         self.next_at = time.monotonic() + .2
                         self.report('handover_return_started')
                     elif step == 'ik_recovery_body_photo':
+                        self.pick_opening = None
                         self.state = self.ik_recovery_wait_state
                         self.a2_gripper_opened = False
                         if not VisionTargets.notify_ignored_target(self):
@@ -2448,6 +2517,7 @@ class VisionTargets(Node):
                         self.grasp_photo_ready = True
                         self.report('ik_recovery_completed', next_state=self.state)
                     elif step in ('a2_body_photo_restore', 'occluded_body_photo_restore'):
+                        self.pick_opening = None
                         self.state = self.a2_wait_state
                         self.a2_gripper_opened = False
                         self.report('occluded_completed' if step == 'occluded_body_photo_restore' else ('a3_completed' if self.grasp_flow == 'A3' else 'a2_completed'),
@@ -2495,7 +2565,7 @@ class VisionTargets(Node):
                 self.last_task_id = task_id
                 self.post_grasp_targets.clear()
                 self.post_grasp_dual_pending = False
-                self.state = 'idle'
+                self.state = 'fault' if '_pick_' in step else 'idle'
                 self.report('rejected', reason=f'Post-grasp {step} {state}: {status.get("reason", "")}')
             return
         if state in ('running', 'recovering'):
@@ -2565,6 +2635,9 @@ class VisionTargets(Node):
             self.next_at = time.monotonic() + (self.interval if self.targets and not restoring else .2)
             self.report('restore_completed' if restoring else 'step_completed',
                         remaining=len(self.targets), **record)
+            if not restoring and getattr(self, 'pick_opening', None):
+                VisionTargets.pick_after_motion(self, side)
+                return
             if (not restoring and ((getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3') and not self.targets)
                     or (getattr(self, 'grasp_flow', 'A1') not in ('A2', 'A3') and self.target_index == 2))):
                 if getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3'):
@@ -2971,6 +3044,7 @@ class VisionTargets(Node):
                             heading_deg=math.degrees(math.atan2(ny, nx)) % 360.,
                             position2_y_m=self.elbow_position2_y_m,
                             elbow_y_limit_m=self.elbow_position2_y_m + (-.03 if parsed[0][0][1] > 0 else .03))
+            self.pick_opening = None
             self.a3_grasp = is_a3
             self.a3_stage = 'translate'
             self.a3_orientation = None
@@ -3103,7 +3177,20 @@ class VisionTargets(Node):
                 side = routed[0][0]
                 position2, _ = routed[1][1]
                 fixed_orientation = vertical_tool_orientation(parsed[0][1])
-                if is_a3:
+                if getattr(self, 'grasp_process', 'stir') == 'grasp':
+                    small = is_a3 and label == '无遮挡背面'
+                    self.pick_side = side
+                    self.pick_opening = .040 if small else .050
+                    if not is_a3:
+                        edge = high_side_edge(position2, parsed[0][1],
+                                              getattr(self, 'a2_workpiece_diameter_m', .162))
+                    hover = (*edge[:2], edge[2] + (.030 if small else .040))
+                    down = (*edge[:2], edge[2] - .010)
+                    routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
+                    self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
+                                hover_m=hover, down_m=down, opening_m=self.pick_opening,
+                                lift_m=.050, shift_y_m=.050 if side == 'right' else -.050)
+                elif is_a3:
                     start = (edge if label == '无遮挡背面' else
                         high_side_inset(position2, parsed[0][1],
                             getattr(self, 'a3_front_diameter_m', .162),
@@ -3162,7 +3249,10 @@ class VisionTargets(Node):
                       getattr(self, 'body_j6_y_max_m', .10)):
                     self.report('body_pre_grasp_previewed', arm=routed[0][0],
                                 j6_target_rad=VisionTargets.j6_target(self, routed[0][0]))
-                if is_a3:
+                if self.pick_opening:
+                    self.report('adjust_pick_previewed', gripper_positions_m=[
+                        self.pick_opening, 0., self.pick_opening], rephoto=True)
+                elif is_a3:
                     self.report('outside_a3_previewed', tip_target_m=self.targets[0][3],
                                 orientation_source='fresh_feedback_after_high_inclination_preset',
                                 motion_mode='line', approach_tip_target_m=(self.targets[0][3][0],
@@ -3175,7 +3265,7 @@ class VisionTargets(Node):
                 if occluded:
                     self.report('occluded_previewed', gripper_positions_m=[getattr(self, 'a1_grasp_opening_m', .020), 0.],
                                 attach=False, count=False, rephoto=True)
-                if flow in ('A2', 'A3'):
+                if flow in ('A2', 'A3') and not self.pick_opening:
                     self.report('a3_previewed' if flow == 'A3' else 'a2_previewed', gripper_positions_m=[
                         getattr(self, 'a3_opening_m', 0.) if is_a3 else getattr(self, 'a2_push_opening_m', 0.),
                         getattr(self, 'a3_reset_opening_m', 0.) if is_a3 else getattr(self, 'a2_reset_opening_m', 0.)],
@@ -3337,7 +3427,7 @@ class VisionTargets(Node):
         stage = self.a3_stage
         stamp = self.get_clock().now().to_msg()
         if stage in ('translate', 'descend'):
-            if stage == 'translate':
+            if stage == 'translate' and not getattr(self, 'pick_opening', None):
                 tip_target = (tip_target[0], tip_target[1], tip_target[2] + getattr(self, 'a3_approach_height_m', .030))
             feedback = self.current_arm_pose(side)
             if feedback is None:
@@ -3415,6 +3505,7 @@ class VisionTargets(Node):
             self.report('outside_grasp_sent', arm=side, preset=preset, joints_rad=list(joints))
             return
         if (not self.restore_mode and getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3') and
+                not getattr(self, 'pick_opening', None) and
                 not getattr(self, 'a2_gripper_opened', False)):
             self.send_gripper(side, getattr(self, 'a3_opening_m', 0.) if getattr(self, 'a3_grasp', False)
                               else getattr(self, 'a2_push_opening_m', 0.), f'{side}_a2_open')
