@@ -918,12 +918,9 @@ class VisionTargets(Node):
         elif step in ('left_occluded_grasp', 'right_occluded_grasp'):
             _, position, orientation = self.position1_goal
             body_lift = []
-            if self.vision_label == '有遮挡背面':
-                distance = getattr(self, 'a1_occluded_back_body_lift_m', .060)
-                if distance:
-                    body_lift.append(('occluded_back_body_lift', 'body_pose', distance, None))
-            else:
-                position = (*position[:2], position[2] + getattr(self, 'a1_occluded_retreat_lift_m', .060))
+            distance = getattr(self, 'a1_occluded_body_lift_m', .060)
+            if distance:
+                body_lift.append(('occluded_body_lift', 'body_pose', distance, None))
             self.grasp_target = None
             self.post_grasp_targets = [
                 (f'{side}_occluded_retreat', 'cartesian', position, orientation),
@@ -1140,7 +1137,7 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
-        if step in ('grasp_home_lift', 'occluded_back_body_lift'):
+        if step in ('grasp_home_lift', 'occluded_body_lift'):
             try:
                 distance = .10 if step == 'grasp_home_lift' else target
                 target, orientation = VisionTargets.body_lift_pose(self, distance)

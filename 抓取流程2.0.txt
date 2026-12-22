@@ -138,7 +138,7 @@ PTP仅约束目标，不保证中间路径直线、同高或姿态恒定；所�
 准备：仅当position2.Y在body_j6_y_min/max范围内（默认±0.10m，含边界），J6左−0.5/右+0.5rad；其他五轴保持反馈。
 躯干X按原始position2.X，复用body_x_*：X≤0.53m后移0.20m，0.70≤X<0.82m前移0.10m，X≥0.82m前移0.25m，其余不平移。
 
-A1遮挡：内撑确认电流保持后，不附着、不计数，正面手臂回position1上方（a1_occluded_retreat_lift_m），背面手臂直线回position1到位后躯干按最新反馈沿body_base Z抬升（a1_occluded_back_body_lift_m，默认60mm，0跳过），到位后→夹爪0mm释放→操作臂pre→body_photo→grasp复拍。
+A1遮挡正背面：内撑完成后不附着、不计数，手臂直线回position1，到位后躯干按最新反馈沿body_base Z抬升（a1_occluded_body_lift_m，默认60mm，0跳过），躯干到位→夹爪0mm释放→操作臂pre→body_photo→grasp复拍。
 以下正常附着、正背面交接与成功计数均指无遮挡A1；A2及遮挡释放保持原等待阶段。
 
 一、A1 每次抓取的共用步骤
