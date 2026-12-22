@@ -64,7 +64,7 @@ flowchart TD
         OCCLUDED_RANGE{"position2.X/Y范围内且目标有效、position2非全零？"}
         OCCLUDED_RANGE -- "越界：发送no并保持等待" --> VISION_WAIT
         OCCLUDED_RANGE -- "有效且范围内" --> OCCLUDED_A1
-        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→内撑确认电流保持<br/>直线回退至position1的X/Y、Z+6cm→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
+        OCCLUDED_A1["无论α，使用A1接近和姿态重试<br/>保留第二件Y超限发no等待/首件背面调姿完成后再请求第二件<br/>position1→position2→内撑确认电流保持<br/>正面手臂回position1上方，背面手臂直线回position1后躯干上升6cm<br/>到位→夹爪0mm实际到位释放<br/>操作臂pre→body_photo→grasp复拍<br/>不附着、不计数、不执行J4增量，保留等待阶段"]
         OCCLUDED_A1 --> VISION_WAIT
         RANGE_GATE -- "越界" --> OUTSIDE_A2_GATE
         OUTSIDE_A2_GATE{"position2仅Y越界且X范围内<br/>无遮挡正面/背面<br/>α>outside_grasp_tilt_threshold_deg（默认40°）？"}

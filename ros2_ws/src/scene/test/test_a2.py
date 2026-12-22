@@ -2,6 +2,7 @@
 import json
 import math
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -418,7 +419,10 @@ def test_occluded_a1_drops_and_rephotos_without_attachment(monkeypatch, label, s
     scene.queue = payload(side, label, 60.)
     VisionTargets.tick(scene)
     assert scene.grasp_flow == 'A1' and scene.occluded_grasp
+    back = label == '有遮挡背面'
     for task in range(35):
+        if scene.post_grasp_targets and scene.post_grasp_targets[0][0] == 'occluded_back_body_lift':
+            scene.body_pose_feedback = (scene.current_arm_pose(side), time.monotonic())
         if scene.state == 'gripper_waiting' and current_hold and scene.gripper_pending[2].endswith('_occluded_grasp'):
             arm, target, step, stamp = scene.gripper_pending
             scene.gripper_pending = arm, target, step, stamp - 1.
@@ -436,11 +440,15 @@ def test_occluded_a1_drops_and_rephotos_without_attachment(monkeypatch, label, s
     assert scene.workpiece_attachments == attachments
     assert [msg.position_m for name, msg, *rest in sent if name == side + '_gripper'] == [.020, 0.]
     assert [name for name, *_ in sent] == [side+'_ptp', side+'_pose', side+'_gripper',
-        side+'_pose', side+'_gripper', side+'_joints', 'body_pose', 'mqtt']
+        side+'_pose', *(['body_pose'] if back else []), side+'_gripper', side+'_joints', 'body_pose', 'mqtt']
+    if back:
+        body = sent[4][1].pose
+        assert (body.position.x, body.position.y, body.position.z) == pytest.approx((.6, .15, .46))
+        assert body.orientation.w == 1.
     motions = [msg for name, msg, *rest in sent if name in (side+'_ptp', side+'_pose')]
     approach = tuple(getattr(motions[0].pose.position, axis) for axis in 'xyz')
     retreat = tuple(getattr(motions[2].pose.position, axis) for axis in 'xyz')
-    assert retreat == pytest.approx((approach[0], approach[1], approach[2] + .060))
+    assert retreat == pytest.approx((approach[0], approach[1], approach[2] + (0. if back else .060)))
     assert motions[2].pose.orientation == motions[0].pose.orientation
     assert not any(event == 'workpiece_attached' for event, _ in reports)
     assert any(event == 'occluded_completed' for event, _ in reports)

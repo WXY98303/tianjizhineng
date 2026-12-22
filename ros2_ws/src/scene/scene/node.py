@@ -542,15 +542,15 @@ class VisionTargets(Node):
         if side_publisher is not None:
             side_publisher.publish(output)
 
-    def grasp_home_lift_pose(self):
+    def body_lift_pose(self, distance_m):
         feedback = getattr(self, 'body_pose_feedback', None)
         if feedback is None or not 0 <= time.monotonic() - feedback[1] <= .5:
-            raise ValueError('No fresh body pose feedback for grasp home lift')
+            raise ValueError('No fresh body pose feedback for body lift')
         pose = feedback[0].pose  # on_body_pose accepts only body_base feedback.
-        xyz = (pose.position.x, pose.position.y, pose.position.z + .10)
+        xyz = (pose.position.x, pose.position.y, pose.position.z + distance_m)
         q = tuple(getattr(pose.orientation, axis) for axis in 'xyzw')
         if not all(math.isfinite(v) for v in xyz + q) or abs(sum(v*v for v in q) - 1.) > .001:
-            raise ValueError('Invalid body pose feedback for grasp home lift')
+            raise ValueError('Invalid body pose feedback for body lift')
         return xyz, q
 
     def final_cleanup_targets(self, *, empty_result=False, after_handover=False):
@@ -917,10 +917,17 @@ class VisionTargets(Node):
             self.next_at = time.monotonic() + .2
         elif step in ('left_occluded_grasp', 'right_occluded_grasp'):
             _, position, orientation = self.position1_goal
-            position = (position[0], position[1], position[2] + getattr(self, 'a1_occluded_retreat_lift_m', .060))
+            body_lift = []
+            if self.vision_label == '有遮挡背面':
+                distance = getattr(self, 'a1_occluded_back_body_lift_m', .060)
+                if distance:
+                    body_lift.append(('occluded_back_body_lift', 'body_pose', distance, None))
+            else:
+                position = (*position[:2], position[2] + getattr(self, 'a1_occluded_retreat_lift_m', .060))
             self.grasp_target = None
             self.post_grasp_targets = [
                 (f'{side}_occluded_retreat', 'cartesian', position, orientation),
+                *body_lift,
                 (f'{side}_occluded_release', 'gripper', 0., None),
                 (f'{side}_occluded_pre', 'joints', self.arm_positions['pre', side], None),
                 VisionTargets.photo_target(self, 'occluded_body_photo_restore'),
@@ -1133,9 +1140,10 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
-        if step == 'grasp_home_lift':
+        if step in ('grasp_home_lift', 'occluded_back_body_lift'):
             try:
-                target, orientation = VisionTargets.grasp_home_lift_pose(self)
+                distance = .10 if step == 'grasp_home_lift' else target
+                target, orientation = VisionTargets.body_lift_pose(self, distance)
             except ValueError as exc:
                 self.post_grasp_targets.clear()
                 self.state = 'fault'
@@ -1806,7 +1814,7 @@ class VisionTargets(Node):
             return
         if kind == 'grasp_home_lift':
             publisher = self.body_pose_publisher
-            xyz, q = VisionTargets.grasp_home_lift_pose(self)
+            xyz, q = VisionTargets.body_lift_pose(self, .10)
         elif kind == 'body_pose':
             if (detail, 'body_pose') in self.arm_positions:
                 publisher = self.body_pose_publisher

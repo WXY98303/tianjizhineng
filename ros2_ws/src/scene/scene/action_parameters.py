@@ -20,6 +20,7 @@ ACTION_PARAMETERS = {
     'outside_a1_positive_y_heading_max_deg': (178., 0., 360.),
     'a1_grasp_opening_m': (.020, 0., .05),
     'a1_body_j4_clearance_rad': (.25, 0., math.pi),
+    'a1_occluded_back_body_lift_m': (.06, 0., 1.),
     'a1_occluded_retreat_lift_m': (.06, 0., 1.),
     'a1_descent_max_retries': (4, 0, 24),
     'a2_hover_height_m': (.1, 0., 1.),

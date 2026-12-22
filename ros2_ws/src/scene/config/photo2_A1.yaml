@@ -48,7 +48,9 @@ scene_vision_targets:
     a1_grasp_opening_m: 0.020
     # A1回退后躯干J4增加量（相对当前反馈），rad。
     a1_body_j4_clearance_rad: 0.25
-    # 有遮挡A1抓取后退回position1时额外抬高量，m。
+    # 有遮挡背面回到position1后，躯干沿body_base Z抬升量，m，0跳过。
+    a1_occluded_back_body_lift_m: 0.01
+    # 有遮挡正面手臂回退时相对position1的额外抬高量，m。
     a1_occluded_retreat_lift_m: 0.06
     # A1进给段规划拒绝后的最多追加姿态尝试数，整数。
     a1_descent_max_retries: 4
