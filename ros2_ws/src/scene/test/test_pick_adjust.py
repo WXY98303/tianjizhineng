@@ -1,5 +1,6 @@
 import json
 import math
+import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -31,6 +32,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
     opens = []
     for task in range(40):
+        if s.post_grasp_targets and s.post_grasp_targets[0][0] == 'body_pick_raise':
+            pose = NS(position=NS(x=.15, y=-.02, z=.60), orientation=NS(x=0., y=.6, z=0., w=.8))
+            s.body_pose_feedback = (NS(pose=pose), time.monotonic())
         if s.state == 'waiting' and s.gripper_pending:
             assert [item[0] for item in sent[-2:]] == [side + '_joints', side + '_gripper']
             assert sent[-1][1].position_m == 0.
@@ -74,7 +78,10 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     names = [item[0] for item in sent]
     line = 'line' if outside else side + '_pose'
     assert names == ([side + '_joints', line] if outside else [side + '_ptp']) + [
-        side + '_gripper', line, side + '_gripper', line, side + '_gripper',
+        side + '_gripper', line, side + '_gripper', line, 'body_pose', side + '_gripper',
         side + '_joints', side + '_gripper', 'body_pose', 'mqtt']
-    lift = sent[-6][1]
+    body = sent[-6][1].pose
+    assert (body.position.x, body.position.y, body.position.z) == pytest.approx((.15, -.02, .65))
+    assert (body.orientation.y, body.orientation.w) == pytest.approx((.6, .8))
+    lift = sent[-7][1]
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)

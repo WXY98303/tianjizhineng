@@ -906,6 +906,7 @@ class VisionTargets(Node):
             self.pick_hold_id = message.command_id
             self.post_grasp_targets = [
                 (f'{side}_pick_lift', 'cartesian', None, None),
+                ('body_pick_raise', 'body_pose', .050, None),
                 (f'{side}_pick_release', 'gripper', self.pick_opening, None),
                 (f'{side}_pick_pre', 'joints', self.arm_positions['pre', side], None),
                 VisionTargets.photo_target(self, 'a2_body_photo_restore'),
@@ -1099,7 +1100,7 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
-        if step.endswith('_pick_lift'):
+        if step.endswith('_pick_lift') or step == 'body_pick_raise':
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id or
@@ -1108,6 +1109,7 @@ class VisionTargets(Node):
                 self.state = 'fault'
                 self.report('rejected', reason=f'Missing fresh current hold or 0 mm confirmation at {step}')
                 return False
+        if step.endswith('_pick_lift'):
             current = self.current_arm_pose(side)
             if current is None:
                 self.post_grasp_targets.clear()
@@ -1132,7 +1134,7 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
-        if step in ('grasp_home_lift', 'occluded_body_lift'):
+        if step in ('grasp_home_lift', 'occluded_body_lift', 'body_pick_raise'):
             try:
                 distance = .10 if step == 'grasp_home_lift' else target
                 target, orientation = VisionTargets.body_lift_pose(self, distance)
@@ -3208,7 +3210,7 @@ class VisionTargets(Node):
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
                     self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
-                                lift_m=.050, reset_with_pre=True)
+                                lift_m=.050, body_lift_m=.050, reset_with_pre=True)
                 elif is_a3:
                     start = (edge if label == '无遮挡背面' else
                         high_side_inset(position2, parsed[0][1],
