@@ -33,7 +33,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     for task in range(40):
         if s.state == 'waiting' and s.gripper_pending:
             assert [item[0] for item in sent[-2:]] == [side + '_joints', side + '_gripper']
-            assert sent[-1][1].position_m == width
+            assert sent[-1][1].position_m == 0.
             if back:  # Arm completes first.
                 advance(node, s, task)
                 assert s.state == 'gripper_waiting'
@@ -45,6 +45,12 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
             msg = NS(stamp=NS(sec=1, nanosec=0), valid=True, enabled=True, error_code=0, command_id=len(opens),
                      position_m=target, target_position_m=target, at_target=True,
                      target_active=True, current_limit_reached=False, holding_position=False)
+            if step.endswith('_pick_release'):
+                assert s.state == 'gripper_waiting'
+                msg.position_m = width / 2
+                node.on_gripper_state(s, side, msg)
+                assert s.state == 'gripper_waiting'
+                msg.position_m = width
             if step.endswith('_pick_close'):
                 msg.position_m = .008
                 node.on_gripper_state(s, side, msg)
@@ -56,19 +62,19 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
                     msg.position_m = msg.target_position_m = .018
                     msg.at_target = False
             node.on_gripper_state(s, side, msg)
-            if step.endswith('_pick_release') and not back:
+            if step.endswith('_pick_reset') and not back:
                 assert s.state == 'waiting'
         else:
             advance(node, s, task)
         if s.grasp_photo_ready:
             break
-    assert opens == [width, 0., width]
+    assert opens == [width, 0., width, 0.]
     assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
     assert s.attached_workpiece == previous
     names = [item[0] for item in sent]
     line = 'line' if outside else side + '_pose'
     assert names == ([side + '_joints', line] if outside else [side + '_ptp']) + [
-        side + '_gripper', line, side + '_gripper', line, side + '_joints',
-        side + '_gripper', 'body_pose', 'mqtt']
-    lift = sent[-5][1]
+        side + '_gripper', line, side + '_gripper', line, side + '_gripper',
+        side + '_joints', side + '_gripper', 'body_pose', 'mqtt']
+    lift = sent[-6][1]
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
