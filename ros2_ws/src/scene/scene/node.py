@@ -757,7 +757,7 @@ class VisionTargets(Node):
                 owner_turn = turning and self.place_step == ('turn_right_j5', 'right')
                 if (side == 'right' and (support_turn or owner_turn)
                         and self.state == 'waiting' and self.waiting_task_id and self.saw_motion
-                        and not alignment.recovery_used and message.valid
+                        and message.valid
                         and not message.enabled and message.error_code == 128):
                     recovery_type = None
                     if support_turn and message.command_id == alignment.support_id:
@@ -765,14 +765,16 @@ class VisionTargets(Node):
                     elif owner_turn and message.command_id == alignment.turn_grip_id:
                         recovery_type, pause = RightOwnerRecovery, self.right_turn_pause
                     if recovery_type and pause.get_subscription_count() == 1:
-                        alignment.recovery_used = True
+                        # Each successful recovery replaces both the grip ID and motion task.
                         alignment.recovery = recovery_type(self)
+                        alignment.recovery_count += 1
                         alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
                         self.state = 'alignment_recovery'
                         request = String()
                         request.data = self.waiting_task_id
                         pause.publish(request)
-                        self.report('alignment_pause_requested', task_id=request.data, error_code=128)
+                        self.report('alignment_pause_requested', task_id=request.data, error_code=128,
+                                    command_id=message.command_id, recovery_count=alignment.recovery_count)
                         return
                 alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
                 if turning:

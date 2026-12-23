@@ -1018,7 +1018,7 @@ def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monke
         'state': 'running', 'task_id': 'pre-task'})))
     assert scene.saw_motion and scene.waiting_task_id == 'pre-task'
     VisionTargets.on_gripper_state(scene, 'right', feedback)
-    assert scene.state == 'waiting' and not scene.alignment.recovery_used
+    assert scene.state == 'waiting' and scene.alignment.recovery_count == 0
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'pre-task'})))
     assert scene.state == 'next' and scene.start_sequence_stage == 'body_photo'

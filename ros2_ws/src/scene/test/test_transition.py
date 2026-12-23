@@ -713,23 +713,37 @@ def test_j5_recovery_failure_never_resumes(monkeypatch, problem):
     assert not any(kind.endswith('joints') for kind, _ in sent[count:])
 
 
-def test_repeated_right_fault_after_resume_stops(monkeypatch):
-    cls, n, sent, _ = interrupted_j5(monkeypatch)
-    confirm_pause(cls, n)
-    clear_right(cls, n)
-    cls.tick(n)
-    held = grip(n.alignment.support_id + 1, .0189, True)
-    held.homed = True
-    cls.on_gripper_state(n, 'right', held)
-    cls.tick(n)
-    assert n.state == 'waiting'
-    cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id='second'))))
-    fault = grip(held.command_id, .02225)
-    fault.enabled = False
-    fault.error_code = 128
-    cls.on_gripper_state(n, 'right', fault)
-    assert n.state == 'fault' and sent[-1][0] == 'stop'
-    assert sum(kind == 'pause' for kind, _ in sent) == 1
+def test_repeated_right_fault_after_resume_recovers_each_new_command(monkeypatch):
+    cls, n, sent, fault = interrupted_j5(monkeypatch)
+    a = n.alignment
+    goal = a.goal
+    task = 'j5'
+    for count in range(1, 5):
+        assert n.state == 'alignment_recovery' and sent[-1] == ('pause', task)
+        assert a.recovery_count == count
+        cls.on_gripper_state(n, 'right', fault)
+        assert sum(kind == 'pause' for kind, _ in sent) == count
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='paused', task_id=task, terminal=True))))
+        clear_right(cls, n)
+        cls.tick(n)
+        assert sent[-1][0] == 'right_gripper'
+        held = grip(a.support_id + 1, .0189, True)
+        held.homed = True
+        cls.on_gripper_state(n, 'right', held)
+        cls.tick(n)
+        assert n.state == 'waiting' and a.support_id == held.command_id and a.goal == goal
+        assert sent[-1][0] == 'left_joints'
+        task = f'resumed-{count}'
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id=task))))
+        if count < 4:
+            fault.command_id = held.command_id
+            cls.on_gripper_state(n, 'right', fault)
+    step(cls, n, sent, task)
+    for task_id in range(50, 80):
+        step(cls, n, sent, task_id)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target'
 
 
 @pytest.mark.parametrize('case', ['resume', 'end', 'slip', 'no_hold', 'stop', 'moved', 'repeat'])
@@ -786,8 +800,20 @@ def test_right_owner_turn_recovery(monkeypatch, case):
         cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id='j5b'))))
         fault.command_id = held.command_id
         cls.on_gripper_state(n, 'right', fault)
-        assert n.state == 'fault' and sent[-1][0] == 'stop'
-        return
+        assert n.state == 'alignment_recovery' and sent[-1] == ('pause', 'j5b')
+        assert a.recovery_count == 2
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='paused', task_id='j5b', terminal=True))))
+        cleared.command_id = held.command_id
+        cls.on_gripper_state(n, 'right', cleared)
+        cls.on_gripper_state(n, 'left', grip(a.recovery.left_id, 0.))
+        cls.tick(n)
+        assert sent[-1][0] == 'right_gripper'
+        second = grip(held.command_id + 1, .026, True)
+        second.homed = True
+        cls.on_gripper_state(n, 'right', second)
+        cls.tick(n)
+        assert n.place_step == a.turn_step and sent[-1][1].position[4] == goal
+        assert a.turn_grip_id == second.command_id
     step(cls, n, sent, 42)
     step(cls, n, sent, 43)
     assert n.place_step == ('align_helper', 'left')

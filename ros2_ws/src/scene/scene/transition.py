@@ -106,7 +106,7 @@ class Alignment:
         self.states = {}
         self.waiting_for_support = False
         self.command = None
-        self.recovery_used = False
+        self.recovery_count = 0
         self.recovery = None
 
     @property
@@ -132,7 +132,7 @@ class Alignment:
             node.place_actions.insert(0, ('grasp_home_lift', 'body'))
         node.place_actions.append(('align_owner', self.owner))
         self.owner_j5 = 0.
-        self.recovery_used = False
+        self.recovery_count = 0
         self.recovery = None
         self.turn_grip_id = None
         node.place_actions.append((f'plan_{self.owner}_turn', self.owner))
