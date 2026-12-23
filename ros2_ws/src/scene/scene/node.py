@@ -3026,7 +3026,9 @@ class VisionTargets(Node):
                                and not self.front_grasp_arms else
                                'right' if self.front_grasp_arms[0] == 'left' else 'left')
             nx, ny, _ = rotate_vector(parsed[0][1], (0., 0., 1.))
-            if (getattr(self, 'central_grasp_y_min_m', -.05) < central_y <
+            # Keep exactly 15 degrees inside the filter despite quaternion roundoff.
+            if (tilt_deg >= 15. - 1e-9 and
+                    getattr(self, 'central_grasp_y_min_m', -.05) < central_y <
                     getattr(self, 'central_grasp_y_max_m', .05) and math.hypot(nx, ny) > 1e-12):
                 heading = math.degrees(math.atan2(ny, nx)) % 360.
                 # Include the shared 180-degree boundary despite quaternion roundoff.
@@ -3040,7 +3042,7 @@ class VisionTargets(Node):
                                360. if central_arm == 'right' else 180.)
                 if low <= heading <= high or (heading == 0. and high == 360.):
                     self.report('central_heading_ignored', arm=central_arm, flow='A3' if is_a3 else flow,
-                                selection_y_m=central_y, heading_deg=heading)
+                                selection_y_m=central_y, heading_deg=heading, tilt_deg=tilt_deg)
                     if not self.dry_run:
                         VisionTargets.notify_ignored_target(self)
                     return

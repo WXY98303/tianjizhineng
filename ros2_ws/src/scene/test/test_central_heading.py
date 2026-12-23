@@ -78,3 +78,16 @@ def test_zero_xy_projection_has_no_heading_filter(monkeypatch):
     cls.tick(scene)
     assert not any(event=='central_heading_ignored' for event,_ in reports)
     assert any(event=='grasp_started' for event,_ in reports)
+
+
+@pytest.mark.parametrize('side,y,heading', [('left', .01, 63.62), ('right', -.01, 270.)])
+@pytest.mark.parametrize('second', [False, True])
+@pytest.mark.parametrize('tilt,blocked', [(5.14, False), (11.21, False), (14.999, False),
+                                          (15., True), (15.001, True), (165., True), (169., False)])
+def test_central_heading_tilt_boundary(monkeypatch, side, y, heading, second, tilt, blocked):
+    cls, scene, _, reports = prepare_case(monkeypatch, side, y, heading, second, tilt=tilt)
+    scene.send_second_body_turn = lambda arm, target_j6_rad: None
+    cls.tick(scene)
+    events = [event for event, _ in reports]
+    assert ('central_heading_ignored' in events) == blocked
+    assert ('grasp_started' in events) != blocked
