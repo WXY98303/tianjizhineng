@@ -10,6 +10,7 @@ ACTION_PARAMETERS = {
     'place_right_offset_y_m': (0., -1., 1.),
     'place_right_offset_z_m': (0., -1., 1.),
 
+    'central_grasp_tilt_threshold_deg': (15., 0., 90.),
     'central_grasp_y_min_m': (-.05, -10., 10.),
     'central_grasp_y_max_m': (.05, -10., 10.),
     'central_grasp_left_heading_min_deg': (0., 0., 360.),

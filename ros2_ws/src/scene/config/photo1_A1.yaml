@@ -62,6 +62,8 @@ scene_vision_targets:
     # Y沿用选臂来源：A1 position1，A2/A3 position2；第二件按实际抓取臂。
     # 原始局部+Z投影方位角：+X=0，朝+Y逆时针；360与0等价。
     # 命中后waitingforphoto发no并等待，不交接/不运动/不计数；投影为零不触发。
+    # 工件轴偏离竖直小于此角度时跳过中央方位过滤，等于时仍检查。范围 0～90°。
+    central_grasp_tilt_threshold_deg: 15.0
     central_grasp_y_min_m: -0.05
     central_grasp_y_max_m: 0.05
     central_grasp_left_heading_min_deg: 20.0

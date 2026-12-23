@@ -3026,8 +3026,8 @@ class VisionTargets(Node):
                                and not self.front_grasp_arms else
                                'right' if self.front_grasp_arms[0] == 'left' else 'left')
             nx, ny, _ = rotate_vector(parsed[0][1], (0., 0., 1.))
-            # Keep exactly 15 degrees inside the filter despite quaternion roundoff.
-            if (tilt_deg >= 15. - 1e-9 and
+            # Keep the exact threshold inside the filter despite quaternion roundoff.
+            if (tilt_deg >= getattr(self, 'central_grasp_tilt_threshold_deg', 15.) - 1e-9 and
                     getattr(self, 'central_grasp_y_min_m', -.05) < central_y <
                     getattr(self, 'central_grasp_y_max_m', .05) and math.hypot(nx, ny) > 1e-12):
                 heading = math.degrees(math.atan2(ny, nx)) % 360.

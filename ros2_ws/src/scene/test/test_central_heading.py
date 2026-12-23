@@ -91,3 +91,11 @@ def test_central_heading_tilt_boundary(monkeypatch, side, y, heading, second, ti
     events = [event for event, _ in reports]
     assert ('central_heading_ignored' in events) == blocked
     assert ('grasp_started' in events) != blocked
+
+
+@pytest.mark.parametrize('threshold,blocked', [(0., True), (10., True), (12., False)])
+def test_configurable_central_tilt(monkeypatch, threshold, blocked):
+    cls, scene, _, reports = prepare_case(monkeypatch, 'left', .01, 90., tilt=10.)
+    scene.central_grasp_tilt_threshold_deg = threshold
+    cls.tick(scene)
+    assert ('central_heading_ignored' if blocked else 'grasp_started') in [e for e, _ in reports]
