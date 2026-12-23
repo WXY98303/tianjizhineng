@@ -987,7 +987,7 @@ def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monke
         body_joint_publisher=publisher, grasp_photo_id=photo_id,
         grasp_photo_preset=presets[photo_id], arm_positions=presets,
         current_body_joints=lambda: (0.,) * 6,
-        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: object())),
+        get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=10**9, to_msg=lambda: object())),
         report=lambda state, **details: reports.append((state, details)),
         send_gripper=lambda side, position, step: VisionTargets.send_gripper(
             scene, side, position, step),
@@ -996,16 +996,29 @@ def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monke
         last_task_id=None, waiting_task_id=None, post_grasp_targets=[], joint_restore_steps=None,
         mqtt=photo_requests, place_photo_request_topic='waitingforphoto',
     )
+    import yaml
+    from scene.transition import Alignment
+    config = Path(__file__).parents[1] / 'config/workpiece_transition.yaml'
+    values = yaml.safe_load(config.read_text())['scene_vision_targets']['ros__parameters']
+    scene.alignment = Alignment(SimpleNamespace(
+        declare_parameter=lambda key, default: SimpleNamespace(value=values[key])), list)
+    scene.place_active = False
     scene.grasp_entry_arrived = True
     VisionTargets.handle_start(scene, SimpleNamespace(data='grasp'), station_verified=True)
     assert gripper_sent == [('left', 0, 0.), ('right', 0, 0.)] and not sent
-    feedback = SimpleNamespace(valid=True, error_code=0, enabled=True, at_target=True,
+    feedback = SimpleNamespace(stamp=SimpleNamespace(sec=1, nanosec=0), valid=True, error_code=0, enabled=True, at_target=True,
                                position_m=0., target_position_m=0.)
     scene.parallel_gripper_pending = {'left': -100., 'right': -100.}
     VisionTargets.on_gripper_state(scene, 'left', feedback)
     assert gripper_sent == [('left', 0, 0.), ('right', 0, 0.)] and not sent
     VisionTargets.on_gripper_state(scene, 'right', feedback)
     assert len(sent) == 1 and sent[0].position == list(presets['pre', 'left'] + presets['pre', 'right'])
+    # Continuous feedback arrives during pre, before the first Alignment.begin().
+    VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
+        'state': 'running', 'task_id': 'pre-task'})))
+    assert scene.saw_motion and scene.waiting_task_id == 'pre-task'
+    VisionTargets.on_gripper_state(scene, 'right', feedback)
+    assert scene.state == 'waiting' and not scene.alignment.recovery_used
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'pre-task'})))
     assert scene.state == 'next' and scene.start_sequence_stage == 'body_photo'

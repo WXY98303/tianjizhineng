@@ -747,15 +747,16 @@ class VisionTargets(Node):
                 turning = self.place_active and side == alignment.owner and self.place_step == alignment.turn_step
                 if turning:
                     alignment.check_owner_grip()
-                if (side == 'right' and self.state == 'waiting' and self.waiting_task_id
-                        and self.saw_motion and not alignment.recovery_used and message.valid
+                support_turn = monitoring and self.place_step == ('align_j5', 'left')
+                owner_turn = turning and self.place_step == ('turn_right_j5', 'right')
+                if (side == 'right' and (support_turn or owner_turn)
+                        and self.state == 'waiting' and self.waiting_task_id and self.saw_motion
+                        and not alignment.recovery_used and message.valid
                         and not message.enabled and message.error_code == 128):
                     recovery_type = None
-                    if (monitoring and self.place_step == ('align_j5', 'left')
-                            and message.command_id == alignment.support_id):
+                    if support_turn and message.command_id == alignment.support_id:
                         recovery_type, pause = RightClampRecovery, self.alignment_pause
-                    elif (turning and self.place_step == ('turn_right_j5', 'right')
-                          and message.command_id == alignment.turn_grip_id):
+                    elif owner_turn and message.command_id == alignment.turn_grip_id:
                         recovery_type, pause = RightOwnerRecovery, self.right_turn_pause
                     if recovery_type and pause.get_subscription_count() == 1:
                         alignment.recovery_used = True

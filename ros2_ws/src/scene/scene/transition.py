@@ -105,6 +105,7 @@ class Alignment:
         self.states = {}
         self.waiting_for_support = False
         self.command = None
+        self.recovery_used = False
         self.recovery = None
 
     @property
