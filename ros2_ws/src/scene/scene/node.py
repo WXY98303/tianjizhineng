@@ -24,7 +24,7 @@ from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
-from .transition import Alignment, RightClampRecovery, handover_steps, other as opposite_arm
+from .transition import Alignment, RightClampRecovery, RightOwnerRecovery, handover_steps, other as opposite_arm
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
@@ -286,6 +286,7 @@ class VisionTargets(Node):
         self.post_grasp_dual_pending = False
         self.gripper_pending = None
         if self.alignment:
+            self.right_turn_pause = self.create_publisher(String, '/gento_driver/pause_right_j5', 1)
             self.alignment_pause = self.create_publisher(String, '/gento_driver/pause_left_j5', 1)
             self.create_subscription(String, '/gento_driver/status', self.on_alignment_driver_status, 10)
             self.alignment_stop = self.create_publisher(Empty, '/gento_driver/stop', 1)
@@ -743,23 +744,29 @@ class VisionTargets(Node):
                 # A late callback must not erase a timeout between timer ticks.
                 if monitoring:
                     alignment.check_support(self)
-                    if (side == 'right' and self.place_step == ('align_j5', 'left')
-                            and self.state == 'waiting' and self.waiting_task_id and self.saw_motion
-                            and not alignment.recovery_used and message.valid and not message.enabled
-                            and message.error_code == 128 and message.command_id == alignment.support_id
-                            and self.alignment_pause.get_subscription_count() == 1):
+                turning = self.place_active and side == alignment.owner and self.place_step == alignment.turn_step
+                if turning:
+                    alignment.check_owner_grip()
+                if (side == 'right' and self.state == 'waiting' and self.waiting_task_id
+                        and self.saw_motion and not alignment.recovery_used and message.valid
+                        and not message.enabled and message.error_code == 128):
+                    recovery_type = None
+                    if (monitoring and self.place_step == ('align_j5', 'left')
+                            and message.command_id == alignment.support_id):
+                        recovery_type, pause = RightClampRecovery, self.alignment_pause
+                    elif (turning and self.place_step == ('turn_right_j5', 'right')
+                          and message.command_id == alignment.turn_grip_id):
+                        recovery_type, pause = RightOwnerRecovery, self.right_turn_pause
+                    if recovery_type and pause.get_subscription_count() == 1:
                         alignment.recovery_used = True
-                        alignment.recovery = RightClampRecovery(self)
+                        alignment.recovery = recovery_type(self)
                         alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
                         self.state = 'alignment_recovery'
                         request = String()
                         request.data = self.waiting_task_id
-                        self.alignment_pause.publish(request)
+                        pause.publish(request)
                         self.report('alignment_pause_requested', task_id=request.data, error_code=128)
                         return
-                turning = self.place_active and side == alignment.owner and self.place_step == alignment.turn_step
-                if turning:
-                    alignment.check_owner_grip()
                 alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
                 if turning:
                     alignment.check_owner_grip()

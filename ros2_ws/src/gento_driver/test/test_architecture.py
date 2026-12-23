@@ -1152,44 +1152,73 @@ def test_single_stop_topic_cancels_planning_before_blocked_ik_returns(graph):
 
 
 @pytest.mark.parametrize('confirmed', [True, False])
-def test_pause_left_j5(graph, confirmed):
+@pytest.mark.parametrize('arm', [0, 1])
+def test_pause_j5(graph, confirmed, arm):
+    side = ('left', 'right')[arm]
+    bit = 1 << arm
     g = graph
     run = g.robot.runtime_run_traj
     def running(mask):
         result = run(mask)
-        g.robot.traj_states[0] = 3
+        g.robot.traj_states[arm] = 3
         return result
 
     def pause(mask):
         g.robot.calls.append(('pause', mask))
-        g.robot.traj_states[0] = 0
+        g.robot.traj_states[arm] = 0
         return mask if confirmed else 0
 
     g.robot.runtime_run_traj = running
     g.robot.runtime_stop_traj = pause
     states = []
     g.client.create_subscription(String, '/gento_control/status', lambda msg: states.append(json.loads(msg.data)), 10)
-    target = g.client.create_publisher(JointState, '/gento_control/left/target_joints', 1)
-    request = g.client.create_publisher(String, '/gento_driver/pause_left_j5', 1)
+    target = g.client.create_publisher(JointState, f'/gento_control/{side}/target_joints', 1)
+    request = g.client.create_publisher(String, f'/gento_driver/pause_{side}_j5', 1)
     until(lambda: target.get_subscription_count() and request.get_subscription_count())
-    msg = JointState(name=JOINT_NAMES[:7], position=[0., 0., 0., 0., .02, 0., 0.])
+    msg = JointState(name=JOINT_NAMES[7*arm:7*arm+7], position=[0., 0., 0., 0., .02, 0., 0.])
     msg.header.stamp = g.client.get_clock().now().to_msg()
     target.publish(msg)
-    until(lambda: ('run', 1) in g.robot.calls)
+    until(lambda: ('run', bit) in g.robot.calls)
     request.publish(String(data='older-task'))
     time.sleep(.1)
-    assert ('pause', 1) not in g.robot.calls
+    assert ('pause', bit) not in g.robot.calls
     request.publish(String(data=g.control.task_id))
-    until(lambda: ('pause', 1) in g.robot.calls and not g.control.busy)
+    until(lambda: ('pause', bit) in g.robot.calls and not g.control.busy)
     if confirmed:
         until(lambda: any(s['state'] == 'paused' and s['terminal'] for s in states))
         assert not g.driver.failed and not g.hardware.faulted and ('stop', 11) not in g.robot.calls
-        assert g.robot.ratios[0] == [5., 5.]
+        assert g.robot.ratios[arm] == [5., 5.]
         g.robot.runtime_run_traj = run
         msg.header.stamp = g.client.get_clock().now().to_msg()
         msg.position[4] = .04
         target.publish(msg)
         until(lambda: any(s['state'] == 'completed' for s in states))
-        assert g.robot.calls.count(('run', 1)) == 2
+        assert g.robot.calls.count(('run', bit)) == 2
     else:
         assert g.driver.failed and ('stop', 11) in g.robot.calls
+
+
+def test_right_j5_pause_during_upload_skips_playback(graph):
+    g = graph
+    original = g.robot.config_set_traj
+    def upload(*args):
+        result = original(*args)
+        g.driver.pause_right_j5(String(data=g.driver.reserved))
+        return result
+    g.robot.config_set_traj = upload
+    def stop_uploaded(mask):
+        assert mask == 2 and g.robot.traj_states[1] == 2
+        g.robot.calls.append(("discard", mask))
+        g.robot.traj_states[1] = 0
+        return mask
+    g.robot.runtime_stop_traj = stop_uploaded
+    states = []
+    g.client.create_subscription(String, '/gento_control/status', lambda msg: states.append(json.loads(msg.data)), 10)
+    target = g.client.create_publisher(JointState, '/gento_control/right/target_joints', 1)
+    until(lambda: target.get_subscription_count())
+    msg = JointState(name=JOINT_NAMES[7:], position=[0., 0., 0., 0., .02, 0., 0.])
+    msg.header.stamp = g.client.get_clock().now().to_msg()
+    target.publish(msg)
+    until(lambda: any(s['state'] == 'paused' and s['terminal'] for s in states))
+    assert ('upload', 1) in g.robot.calls and ('run', 2) not in g.robot.calls
+    assert not g.driver.failed and g.robot.ratios[1] == [5., 5.]

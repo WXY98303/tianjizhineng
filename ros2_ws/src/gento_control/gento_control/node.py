@@ -431,7 +431,7 @@ class Control(Node):
                     refusal = json.loads(result.details)
                 except (ValueError, TypeError):
                     refusal = {}
-                if refusal == {'code': 'left_j5_paused'} and not self.cancel.is_set():
+                if refusal in ({'code': 'left_j5_paused'}, {'code': 'right_j5_paused'}) and not self.cancel.is_set():
                     self.status('paused', terminal=True, reason=result.message)
                     return
                 if (isinstance(refusal, dict) and refusal.get('code') == 'entry_state_changed'

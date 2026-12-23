@@ -279,6 +279,7 @@ class Alignment:
         if kind == f'turn_{self.owner}_j5':
             self.check_owner_grip()
             joints = self.owner_joints(node)
+            self.turn_start = joints[4]
             self.owner_j5 = self.turn_points.pop(0)
             return (*joints[:4], self.owner_j5, *joints[5:])
         if kind == 'align_helper':
@@ -384,6 +385,9 @@ class RightClampRecovery:
     """One interruption of left align_j5. Never reset or retry a robot stop."""
 
     def __init__(self, node):
+        self.old_id = node.alignment.support_id
+        self.target = node.alignment.clamp
+        self.step = 'holder_reclamp'
         self.task = node.waiting_task_id
         self.started = time.monotonic()
         self.paused = False
@@ -399,17 +403,17 @@ class RightClampRecovery:
                     or not state.at_target or not math.isfinite(state.position_m) or abs(state.position_m) > .002):
                 raise ValueError('Left gripper no longer released during J5 recovery')
             return
-        if (not self.cleared and state.command_id == a.support_id and
+        if (not self.cleared and state.command_id == self.old_id and
                 state.error_code == 128 and not state.enabled):
             return
         if state.error_code or not state.enabled or not state.homed:
             raise ValueError('Right gripper did not recover or faulted again')
-        if state.command_id == a.support_id and not state.target_active:
+        if state.command_id == self.old_id and not state.target_active:
             if not self.cleared:
                 self.cleared = True
                 node.report('alignment_right_gripper_cleared', task_id=self.task)
             return
-        if self.sent is None or state.command_id != a.support_id + 1:
+        if self.sent is None or state.command_id != self.old_id + 1:
             raise ValueError('Unexpected right gripper command during J5 recovery')
         if not a.current_hold(state) and (state.at_target or state.current_limit_reached):
             raise ValueError('Right reclamp did not establish current hold')
@@ -451,15 +455,26 @@ class RightClampRecovery:
         self.observe(node, 'right', right)
         j5 = self.check_pose(node)
         if self.sent is None:
-            if not node.send_gripper('right', a.clamp, 'holder_reclamp'):
+            if not node.send_gripper('right', self.target, self.step):
                 raise ValueError('Cannot request right reclamp')
             node.state = 'alignment_recovery'
             self.sent = now
             return False
         if now - self.sent > 15.:
             raise ValueError('Right reclamp timed out')
-        if right.command_id != a.support_id + 1 or not a.current_hold(right):
+        if right.command_id != self.old_id + 1 or not a.current_hold(right):
             return False
+        self.resume(node, right, j5)
+        node.gripper_pending = None
+        node.place_step = None
+        node.last_task_id = self.task
+        node.waiting_task_id = None
+        a.recovery = None
+        node.report('alignment_right_reclamped', command_id=right.command_id, j5_rad=j5, step=self.step)
+        return True
+
+    def resume(self, node, right, j5):
+        a = node.alignment
         # The interrupted segment and possibly its successor are already queued.
         while node.place_actions and node.place_actions[0] == ('align_j5', 'left'):
             node.place_actions.pop(0)
@@ -470,10 +485,58 @@ class RightClampRecovery:
             a.waypoints = joint5_restore_waypoints(j5, math.degrees(j5 - a.goal))
             node.place_actions.insert(0, ('align_j5', 'left'))
         a.support_id = right.command_id
-        node.gripper_pending = None
-        node.place_step = None
-        node.last_task_id = self.task
-        node.waiting_task_id = None
-        a.recovery = None
-        node.report('alignment_right_reclamped', command_id=a.support_id, j5_rad=j5, goal_rad=a.goal)
-        return True
+
+
+class RightOwnerRecovery(RightClampRecovery):
+    """Recover the right inner grip before the helper has approached."""
+
+    def __init__(self, node):
+        super().__init__(node)
+        a = node.alignment
+        self.old_id = a.turn_grip_id
+        self.target = a.regrasp
+        self.step = 'turn_right_regrasp'
+        self.original_width = a.feedback('right').position_m
+        self.left_id = a.feedback('left').command_id
+        helper = node.current_arm_joints('left')
+        if helper is None or not node.place_actions or node.place_actions[0] != a.turn_step:
+            raise ValueError('Missing right turn context for recovery')
+        self.left_joints = tuple(helper)
+
+    def observe(self, node, side, state):
+        if side == 'left':
+            if (not state.valid or not state.enabled or state.error_code or
+                    state.command_id != self.left_id or not math.isfinite(state.position_m)):
+                raise ValueError('Unexpected left gripper change during right turn recovery')
+            return
+        super().observe(node, side, state)
+        if state.command_id == self.old_id + 1 and node.alignment.current_hold(state):
+            if not math.isfinite(state.position_m) or abs(state.position_m - self.original_width) > .002:
+                raise ValueError('Recovered right inner grip differs from original width by over 2 mm')
+
+    def check_pose(self, node):
+        a = node.alignment
+        left = node.current_arm_joints('left')
+        right = node.current_arm_joints('right')
+        body = node.current_body_joints()
+        if any(q is None or len(q) != size or not all(map(math.isfinite, q))
+               for q, size in ((left, 7), (right, 7), (body, 6), (self.left_joints, 7))):
+            raise ValueError('Missing fresh joints during right turn recovery')
+        low, high = sorted((a.turn_start, a.owner_j5))
+        if (not low - .005 <= right[4] <= high + .005 or max(map(abs, body)) > .005
+                or any(abs(x-y) > .005 for x, y in zip(left, self.left_joints))
+                or any(abs(right[i]-a.transition['right'][i]) > .005 for i in (0, 1, 2, 3, 5, 6))):
+            raise ValueError('Arm or torso outside interrupted right turn')
+        return right[4]
+
+    def resume(self, node, right, j5):
+        a = node.alignment
+        if not node.place_actions or node.place_actions[0] != a.turn_step:
+            raise ValueError('Unexpected interrupted right turn sequence')
+        # Keep the current queue entry and its absolute endpoint, never add the angle twice.
+        if abs(a.owner_j5 - j5) <= .005:
+            node.place_actions.pop(0)
+        else:
+            a.turn_points.insert(0, a.owner_j5)
+        a.owner_j5 = j5
+        a.turn_grip_id = right.command_id

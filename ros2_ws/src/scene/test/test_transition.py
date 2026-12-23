@@ -727,3 +727,64 @@ def test_repeated_right_fault_after_resume_stops(monkeypatch):
     cls.on_gripper_state(n, 'right', fault)
     assert n.state == 'fault' and sent[-1][0] == 'stop'
     assert sum(kind == 'pause' for kind, _ in sent) == 1
+
+
+@pytest.mark.parametrize('case', ['resume', 'end', 'slip', 'no_hold', 'stop', 'moved', 'repeat'])
+def test_right_owner_turn_recovery(monkeypatch, case):
+    cls, n, sent, reports = photo2_right_scene(monkeypatch)
+    n.right_turn_pause = NS(get_subscription_count=lambda: 1, publish=lambda m: sent.append(('pause', m.data)))
+    n.alignment_stop = NS(publish=lambda m: sent.append(('stop', m)))
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.place_step == ('turn_right_j5', 'right'):
+            break
+    assert n.place_step == ('turn_right_j5', 'right')
+    a = n.alignment
+    goal = a.owner_j5
+    original = n.workpiece_attachments['right']
+    cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id='j5'))))
+    fault = grip(a.turn_grip_id, .02032)
+    fault.error_code = 128
+    fault.enabled = fault.target_active = False
+    cls.on_gripper_state(n, 'right', fault)
+    assert n.state == 'alignment_recovery' and sent[-1] == ('pause', 'j5')
+    if case == 'stop':
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='stopped', task_id='j5'))))
+        assert n.state == 'fault'
+        return
+    confirm_pause(cls, n)
+    n.joints['right'] = (*n.joints['right'][:4], goal if case == 'end' else goal/2, 0., 0.)
+    n.rotations['right'] = quaternion_multiply(RIGHT_ZERO, yaw(n.joints['right'][4]))
+    if case == 'moved':
+        n.joints['left'] = (1.,)*7
+    cleared = grip(a.turn_grip_id, .0202)
+    cleared.homed = True
+    cleared.at_target = cleared.target_active = False
+    cls.on_gripper_state(n, 'right', cleared)
+    cls.on_gripper_state(n, 'left', grip(a.recovery.left_id, 0.))
+    cls.tick(n)
+    if case == 'moved':
+        assert n.state == 'fault' and sent[-1][0] == 'pause'
+        return
+    assert sent[-1][0] == 'right_gripper' and sent[-1][1].position_m == a.regrasp
+    held = grip(a.turn_grip_id + 1, .020 if case == 'slip' else .026, case != 'no_hold')
+    held.homed = True
+    cls.on_gripper_state(n, 'right', held)
+    if case in ('slip', 'no_hold'):
+        assert n.state == 'fault'
+        return
+    cls.tick(n)
+    assert n.workpiece_attachments['right'] == original and a.turn_grip_id == held.command_id
+    if case == 'end':
+        assert n.place_step == ('align_helper', 'left')
+        return
+    assert n.place_step == a.turn_step and sent[-1][1].position[4] == goal
+    if case == 'repeat':
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='running', task_id='j5b'))))
+        fault.command_id = held.command_id
+        cls.on_gripper_state(n, 'right', fault)
+        assert n.state == 'fault' and sent[-1][0] == 'stop'
+        return
+    step(cls, n, sent, 42)
+    step(cls, n, sent, 43)
+    assert n.place_step == ('align_helper', 'left')
