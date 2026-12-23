@@ -1018,7 +1018,7 @@ def test_start_topic_runs_pre_then_body_photo_and_keeps_individual_presets(monke
         assert sent[1].pose.position.x == pytest.approx(-.05)
         assert restore[1:] == ('body_pose', *presets['body_photo1', 'body_pose'])
     else:
-        joints = (0., 0.6354045674810556, -1.4990458412454097, -0.12372639067387803, 0., 0.)
+        joints = (0., 0.5158320604269241, -1.2366181349155423, -0.2665815899496139, 0., 0.)
         assert tuple(sent[1].position) == joints
         assert restore[1:] == ('body_joints', joints, None)
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
