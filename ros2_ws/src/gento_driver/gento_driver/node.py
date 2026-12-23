@@ -30,6 +30,7 @@ from .sdk_ops import tracking_sample
 from .safety import validate_goal, line_error, EntryStateChanged
 from .body_kinematics import LunaBodyKinematics, pose_error
 from .body_cartesian import plan_body_line
+from .body_home import home_x_limits, check_home_x
 
 
 BODY_STREAM_MAX_DELAY_S = 0.100
@@ -510,6 +511,29 @@ class Bridge(Node):
                 self.active['body_goal_matrix']=self.body_geometry.forward(plans[3][-1])
                 if self.engine.robot.current_state(3)!=1: raise ValueError('Body not in POSITION')
                 self.engine.check_cancel()
+                if len(plans[3]) > 1 and 3 not in lines:
+                    caps = self.engine.read_body_rate_limits()
+                    fresh = self.snapshot()
+                    if not self.alive(goal) or handle.is_cancel_requested:
+                        raise ValueError('Body home cancelled or control heartbeat lost')
+                    if any(o['state'] not in (0, 1) or o['error_code']
+                           for o in fresh['objects'] if o['object_id'] in controlled):
+                        raise ValueError('Fault before body home')
+                    if self.engine.robot.current_state(3) != 1:
+                        raise ValueError('Body left POSITION before home')
+                    for i, actual in enumerate(fresh['body']):
+                        entry = (plans[3][0][i] - actual) * 50
+                        following = (plans[3][1][i] - plans[3][0][i]) * 50
+                        if (abs(entry) > caps['speed'][i] or
+                                max(abs(entry), abs(following - entry)) * 50 > caps['acceleration'][i]):
+                            raise ValueError(f'Body joint {i+1} moved during home planning')
+                    self.check_playback_ratios(fresh)
+                    self.active['home_x_limits'] = home_x_limits(
+                        (snapshot['body_matrix'], snapshot['arm_bases_in_body']),
+                        self.body_geometry.forward_with_arm_bases(plans[3][-1]))
+                    self.get_logger().info(f"Body home synchronized: points={len(plans[3])}, "
+                                           f"x_limits_mm={self.active['home_x_limits']}")
+                    self.engine.check_cancel()
                 first_send = time.monotonic()
                 self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,plans[3][0]),'Body position command')
                 if len(plans[3]) > 1:
@@ -710,6 +734,10 @@ class Bridge(Node):
                         if obj==3 and 'body_next_index' in active:
                             done=done and active['body_next_index']>=len(points)
                         if obj==3:
+                            if 'home_x_limits' in active:
+                                check_home_x((raw['body_matrix'], raw['arm_bases_in_body']),
+                                             active['home_x_limits'], self.c.body_position_tolerance_mm,
+                                             'feedback')
                             position_error,orientation_error=pose_error(raw['body_matrix'],active['body_goal_matrix'])
                             active['body_pose_error']={'position_mm':position_error,'orientation_deg':orientation_error}
                             done=done and position_error<=self.c.body_position_tolerance_mm and orientation_error<=self.c.body_orientation_tolerance_deg

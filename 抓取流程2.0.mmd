@@ -4,6 +4,10 @@
 %% 当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用photoN_A3.yaml；专用参数统一使用a3_*，拨动使用a3_high_side，外夹使用a3_pick_tip_only。
 
 flowchart TD
+    HOME_GUARD["全零关节目标：驱动按反馈生成 50 Hz 六轴同步轨迹<br/>逐点检查 BD_J6 和双臂基座 X 保持在各自起终点之间<br/>运行反馈超出容差则急停，规划失败不直发终点"]
+    HOME_GUARD -.-> HAND_BODY
+    HOME_GUARD -.-> FINAL_BODY
+    HOME_GUARD -.-> ALIGN_FACE
     FLOW_CONFIG["动作量：config/photoN_A1.yaml、photoN_A2.yaml、photoN_A3.yaml<br/>scene.launch.py按文件加载，不重复覆盖默认值<br/>动作顺序/运动模式保持；预设位姿仍在arm_positions_1216.json"]
     %% 2026-12-09：依据当前本地 scene/node.py、geometry.py、car_http.py、place.py 整理。
     %% 本图同时保留抓取、HTTP 小车联动、放置与手动 end 的衔接。
