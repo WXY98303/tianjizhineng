@@ -30,6 +30,7 @@ ACTION_PARAMETERS = {
     'a2_return_distance_m': (.06, 0., 1.),
     'a2_exit_lift_m': (.1, 0., 1.),
     'a2_reset_opening_m': (0., 0., .05),
+    'a2_back_diameter_m': (.080, .001, 1.),
     'a3_front_diameter_m': (.162, .001, 1.),
     'a3_body_j6_turn_rad': (.5, 0., math.pi),
     'a3_approach_height_m': (.03, 0., 1.),

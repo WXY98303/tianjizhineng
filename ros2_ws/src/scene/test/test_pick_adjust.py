@@ -26,7 +26,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
         data['position2']['y'] *= 2
     s.queue = json.dumps(data).encode()
     node.tick(s)
-    small = outside and back
+    small = back
     width = .04 if small else .05
     radius = .04 if small else .081
     z = .5 + radius * math.sin(math.pi / 3)
@@ -153,3 +153,33 @@ def test_a3_retries_only_unexecuted_approach_and_locks_descent(monkeypatch):
             continue
         advance(node, s, task)
     pytest.fail('No locked A3 descent')
+
+
+@pytest.mark.parametrize('side,label,center,q,down_mm', [
+    ('left', '无遮挡背面', (0.5865800313626551, 0.1203257835477697, 0.2779767046556047),
+     (-0.2098250419620785, 0.06091336055734953, 0.4994155731708577, 0.8383597673705754),
+     (595.697, 85.312, 285.033)),
+    ('right', '有遮挡背面', (0.8358474746685375, 0.034929531516201644, 0.3433990891942936),
+     (0.5228095082328752, 0.7924571869636207, 0.1264277102136097, 0.287572354410413),
+     (867.496, 29.53, 357.258)),
+    ('right', '有遮挡背面', (0.8361587922917191, 0.035191937165483515, 0.34318364291574477),
+     (0.5242095291638952, 0.7922482926070764, 0.1224254216532681, 0.2873308694309732),
+     (867.825, 29.372, 356.92)),
+])
+def test_back_pick_from_logged_measurements(monkeypatch, side, label, center, q, down_mm):
+    node, s, _, reports = make_scene(monkeypatch, side, second=side == 'right')
+    s.grasp_process = 'grasp'
+    s.grasp_tilt_threshold_deg = 25.
+    s.central_grasp_right_heading_min_deg = 200.
+    s.central_grasp_right_heading_max_deg = 340.
+    s.workpiece_range = dict(x_min=.44, x_max=.96, y_min=-.25, y_max=.25)
+    data = json.loads(payload(side, label))
+    data['position2'] = dict(zip('xyz', center))
+    data['orientation'] = dict(zip('xyzw', q))
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    plan = next(info for event, info in reports if event == 'adjust_pick_planned')
+    assert plan['flow'] == 'A2' and plan['diameter_m'] == .08
+    assert plan['opening_m'] == .04
+    assert [v*1000 for v in plan['down_m']] == pytest.approx(down_mm, abs=.001)
+    assert plan['hover_m'][2] - plan['down_m'][2] == pytest.approx(.04)

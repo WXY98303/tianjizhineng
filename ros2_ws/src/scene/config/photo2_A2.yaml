@@ -4,7 +4,9 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
-    # 普通A2大圆直径，独立于A3，m。
+    # grasp 背面外夹以 position2 为小圆筒端面中心，含有遮挡背面，m。
+    a2_back_diameter_m: 0.080
+    # 正面外夹及原拨动的大圆直径，m。
     a2_workpiece_diameter_m: 0.162
     # 起点E在真实高侧边沿的水平外侧距离，m。
     a2_push_outside_m: 0.01

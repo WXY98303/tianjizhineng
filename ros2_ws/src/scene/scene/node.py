@@ -3212,16 +3212,18 @@ class VisionTargets(Node):
                     fixed_orientation = radial_pick_orientation(parsed[0][1])
                     if is_a3:
                         self.a2_y_constraint['mode'] = 'a3_pick_tip_only'
-                    small = is_a3 and label == '无遮挡背面'
+                    small = label in ('无遮挡背面', '有遮挡背面')
                     self.pick_side = side
                     self.pick_opening = .040 if small else .050
                     if not is_a3:
-                        edge = high_side_edge(position2, parsed[0][1],
-                                              getattr(self, 'a2_workpiece_diameter_m', .162))
+                        target_diameter = (getattr(self, 'a2_back_diameter_m', .080) if small else
+                                           getattr(self, 'a2_workpiece_diameter_m', .162))
+                        edge = high_side_edge(position2, parsed[0][1], target_diameter)
                     hover = (*edge[:2], edge[2] + (.030 if small else .040))
                     down = (*edge[:2], edge[2] - .010)
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
                     self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
+                                label=label, diameter_m=target_diameter,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
                                 jaw_axis_xyz=rotate_vector(fixed_orientation, (1., 0., 0.)),
                                 lift_m=.050, body_lift_m=.050, reset_with_pre=True)
