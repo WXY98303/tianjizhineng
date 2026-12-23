@@ -14,11 +14,13 @@ from test_a2 import advance, make_scene, payload
 @pytest.mark.parametrize('empty', [False, True])
 def test_pick_adjust(monkeypatch, side, outside, back, empty):
     node, s, sent, reports = make_scene(monkeypatch, side, second=True)
-    height, depth = .030, .005
+    height, depth, width = (.030, .005, .040) if back else (.040, .010, .050)
     if empty:
-        s.a2_back_pick_hover_height_m, s.a2_back_pick_depth_m = .025, .007
-        s.a3_back_pick_hover_height_m, s.a3_back_pick_depth_m = .032, .006
-        height, depth = (.032, .006) if outside else (.025, .007)
+        height, depth, width = .025, .007, .036
+        prefix = ('a3' if outside else 'a2') + ('_back_pick_' if back else '_front_pick_')
+        setattr(s, prefix + 'hover_height_m', height)
+        setattr(s, prefix + 'depth_m', depth)
+        setattr(s, prefix + 'opening_m', width)
     previous = s.attached_workpiece
     s.grasp_process = 'grasp'
     s.allow_tool_z_rotation = True
@@ -32,10 +34,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     s.queue = json.dumps(data).encode()
     node.tick(s)
     small = back
-    width = .04 if small else .05
     radius = .04 if small else .081
     z = .5 + radius * math.sin(math.pi / 3)
-    assert [t[3][2] for t in s.targets] == pytest.approx([z + (height if small else .04), z - (depth if small else .01)])
+    assert [t[3][2] for t in s.targets] == pytest.approx([z + height, z - depth])
     assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
     opens = []
     for task in range(40):

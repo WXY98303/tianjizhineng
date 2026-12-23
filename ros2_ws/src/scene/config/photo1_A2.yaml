@@ -4,6 +4,12 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
+    # grasp 正面大圆相对最高边沿的悬停高度和下探深度，单位 m。
+    a2_front_pick_hover_height_m: 0.040
+    a2_front_pick_depth_m: 0.010
+    # 下降前张开和抬升后释放共用开度，单位 m。
+    a2_front_pick_opening_m: 0.050
+    a2_back_pick_opening_m: 0.040
     # grasp 背面外夹以 position2 为小圆筒端面中心，含有遮挡背面，m。
     a2_back_diameter_m: 0.080
     # grasp 背面小圆筒相对最高边沿的悬停高度和下探深度，单位 m。

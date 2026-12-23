@@ -32,8 +32,16 @@ ACTION_PARAMETERS = {
     'a2_exit_lift_m': (.1, 0., 1.),
     'a2_reset_opening_m': (0., 0., .05),
     'a2_back_diameter_m': (.080, .001, 1.),
+    'a2_front_pick_hover_height_m': (.040, 0., 1.),
+    'a2_front_pick_depth_m': (.010, 0., 1.),
+    'a2_front_pick_opening_m': (.050, .001, .050),
+    'a2_back_pick_opening_m': (.040, .001, .050),
     'a2_back_pick_hover_height_m': (.030, 0., 1.),
     'a2_back_pick_depth_m': (.005, 0., 1.),
+    'a3_front_pick_hover_height_m': (.040, 0., 1.),
+    'a3_front_pick_depth_m': (.010, 0., 1.),
+    'a3_front_pick_opening_m': (.050, .001, .050),
+    'a3_back_pick_opening_m': (.040, .001, .050),
     'a3_back_pick_hover_height_m': (.030, 0., 1.),
     'a3_back_pick_depth_m': (.005, 0., 1.),
     'a3_front_diameter_m': (.162, .001, 1.),
@@ -43,6 +51,16 @@ ACTION_PARAMETERS = {
     'a3_opening_m': (0., 0., .05),
     'a3_reset_opening_m': (0., 0., .05),
 }
+
+
+def pick_settings(node, flow, back):
+    prefix = flow.lower() + ('_back_pick_' if back else '_front_pick_')
+
+    def read(suffix):
+        key = prefix + suffix
+        return getattr(node, key, ACTION_PARAMETERS[key][0])
+
+    return read('hover_height_m'), read('depth_m'), read('opening_m')
 
 
 def grasp_home_lift(node):

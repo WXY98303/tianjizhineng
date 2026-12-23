@@ -195,8 +195,8 @@ flowchart TD
         OUTSIDE_PRE["按最终操作臂到同侧关节预备位<br/>右臂outside_grasp_right，左臂outside_grasp_left<br/>首次A1选臂仍用position1.Y<br/>角度来自arm_positions_1216.json，等待任务completed<br/>每条新目标一次，重试/进给/回退不重复"]
         OUTSIDE_PRE --> FLANGE_GOAL
         OUTSIDE_PRE -. "拒绝/故障/停止/超时" .-> ERROR
-        MOTION_FLOW -- "grasp：A2 或 A3" --> PICK_H["A3 先到高倾角预备位，A2/A3 正面大圆、背面80mm小圆筒高侧（A2含遮挡）<br/>工具Z向下，开合轴X径向偏差0°、±5°、±10°及180°对称，下降保持姿态<br/>A3外夹仅限制尖端Y，左≤H.y+20mm，右≥H.y−20mm<br/>真实高侧上方40mm后张开50mm，A2/A3背面30mm后张开40mm"]
-        PICK_H --> PICK_DOWN["到高侧下方（正面10mm，背面默认5mm，悬停及下探可配），闭合至0mm，电流保持或0mm到位均继续"]
+        MOTION_FLOW -- "grasp：A2 或 A3" --> PICK_H["A3 先到高倾角预备位，A2/A3 正面大圆、背面80mm小圆筒高侧（A2含遮挡）<br/>工具Z向下，开合轴X径向偏差0°、±5°、±10°及180°对称，下降保持姿态<br/>A3外夹仅限制尖端Y，左≤H.y+20mm，右≥H.y−20mm<br/>悬停、开度、下探按分支和正背面配置<br/>默认正面高侧上方40mm张开50mm，背面上方30mm张开40mm"]
+        PICK_H --> PICK_DOWN["到高侧下方（默认正面10mm，背面5mm），闭合至0mm，电流保持或0mm到位均继续"]
         PICK_DOWN --> PICK_MOVE["操作臂竖直抬升50mm"]
         PICK_MOVE --> PICK_BODY["操作臂到位后躯干竖直上升50mm"]
         PICK_BODY -- "到位" --> PICK_RELEASE["松爪至本次张开宽度，到位后操作臂回pre并同时闭爪至0mm，等待双方到位"] --> A2_BODY
