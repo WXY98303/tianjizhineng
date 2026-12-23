@@ -30,7 +30,7 @@ from .sdk_ops import tracking_sample
 from .safety import validate_goal, line_error, EntryStateChanged
 from .body_kinematics import LunaBodyKinematics, pose_error
 from .body_cartesian import plan_body_line
-from .body_home import home_x_limits, check_home_x
+from .body_home import SETTLE_S, home_x_limits, check_home_x
 
 
 BODY_STREAM_MAX_DELAY_S = 0.100
@@ -531,7 +531,8 @@ class Bridge(Node):
                     self.active['home_x_limits'] = home_x_limits(
                         (snapshot['body_matrix'], snapshot['arm_bases_in_body']),
                         self.body_geometry.forward_with_arm_bases(plans[3][-1]))
-                    self.get_logger().info(f"Body home synchronized: points={len(plans[3])}, "
+                    self.active['home_stops'] = plans[3].stops
+                    self.get_logger().info(f"Body home staged: points={len(plans[3])}, "
                                            f"x_limits_mm={self.active['home_x_limits']}")
                     self.engine.check_cancel()
                 first_send = time.monotonic()
@@ -669,6 +670,28 @@ class Bridge(Node):
         self.engine.stop(force=True)
         self.stop_confirmed=True
 
+    def check_home_stage(self, active, raw):
+        index = active['body_next_index']
+        stop = active['home_stops'].get(index)
+        if stop is None:
+            return
+        name, target = stop
+        expected = active['plans'][3][index - 1]
+        position, angle = pose_error(raw['body_matrix'], target)
+        error = max(abs(a - b) for a, b in zip(raw['body'], expected))
+        if not (error <= self.c.tolerance and position <= self.c.body_position_tolerance_mm
+                and angle <= self.c.body_orientation_tolerance_deg):
+            active.pop('home_settled', None)
+            return
+        now = time.monotonic()
+        if now - active.setdefault('home_settled', now) < SETTLE_S:
+            return
+        del active['home_stops'][index]
+        del active['home_settled']
+        # Resume on the next period without changing the overall task deadline.
+        active['body_stream_start'] = now - (index - 1) / 50.
+        self.get_logger().info(f'Body home {name} settled at point {index - 1}')
+
     def tick(self):
         entered = time.monotonic()
         timing = None
@@ -703,9 +726,11 @@ class Bridge(Node):
                     timing = active['timing']
                     timing.begin(entered, locked, active['started'])
                     now = time.monotonic()
-                    if index < len(points):
-                        timing.record('delay', max(0., now - (active['started'] + index / 50.)))
-                    if index < len(points) and body_point_due(active['started'], index, now):
+                    stream_start = active.get('body_stream_start', active['started'])
+                    can_send = index < len(points) and index not in active.get('home_stops', {})
+                    if can_send:
+                        timing.record('delay', max(0., now - (stream_start + index / 50.)))
+                    if can_send and body_point_due(stream_start, index, now):
                         self.engine.check_cancel()
                         sent_at = time.monotonic()
                         self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,points[index]),
@@ -738,6 +763,7 @@ class Bridge(Node):
                                 check_home_x((raw['body_matrix'], raw['arm_bases_in_body']),
                                              active['home_x_limits'], self.c.body_position_tolerance_mm,
                                              'feedback')
+                                self.check_home_stage(active, raw)
                             position_error,orientation_error=pose_error(raw['body_matrix'],active['body_goal_matrix'])
                             active['body_pose_error']={'position_mm':position_error,'orientation_deg':orientation_error}
                             done=done and position_error<=self.c.body_position_tolerance_mm and orientation_error<=self.c.body_orientation_tolerance_deg
