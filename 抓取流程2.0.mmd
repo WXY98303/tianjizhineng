@@ -112,7 +112,7 @@ flowchart TD
     subgraph HANDOVER["④ 关闭调姿时的旧版背面首件交接"]
         direction TB
         SAVE_SECOND["暂存第二条 MQTT 原文与判断用 Y<br/>A1 用 position1.Y，A2/A3 用 position2.Y<br/>已在交接前确认原抓取臂Y范围合法<br/>此时不执行第二件运动，也不请求新照片"]
-        HAND_BODY["躯干沿 +Z 直线上升 10 cm，到位后<br/>躯干六轴到 body_home<br/>等待关节任务完成"]
+        HAND_BODY["躯干沿 +Z 直线上升 grasp_home_lift_m（默认10 cm，0跳过），到位后<br/>躯干六轴到 body_home<br/>等待关节任务完成"]
         HAND_SOURCE{"第一件由哪只手臂持有？"}
         LEFT_SOURCE["左臂到 left_post_grasp_joints<br/>等待完成"]
         RIGHT_RECEIVER["右臂到 right_handover_joints<br/>等待完成，再等待 interval，默认 1 s"]
@@ -274,7 +274,7 @@ flowchart TD
         FIRST_FACE -- "无遮挡背面" --> BACK_PRE --> FIRST_PHOTO_BODY
         FIRST_PHOTO_BODY --> ALIGN_GATE{"开启调姿？"}
         ALIGN_GATE -- "否" --> SECOND_WAIT_STATE
-        ALIGN_GATE -- "是" --> ALIGN_FACE{"躯干沿 +Z 直线上升 10 cm，到位后回零<br/>首件朝向？"}
+        ALIGN_GATE -- "是" --> ALIGN_FACE{"躯干沿 +Z 直线上升 grasp_home_lift_m（默认10 cm，0跳过），到位后回零<br/>首件朝向？"}
         ALIGN_FACE -- "正面" --> ALIGN_FRONT["原抓取臂持件，另一臂辅助"] --> ALIGN_BODY
         ALIGN_FACE -- "背面" --> ALIGN_BACK["交接后接收臂退回交接预备位<br/>仅原抓取臂回 pre，到位后接收臂直接到调角位"] --> ALIGN_BODY
         ALIGN_BODY["确认辅助臂空闲"]
@@ -301,7 +301,7 @@ flowchart TD
 
     subgraph GRASP_FINISH["⑨ 抓取收尾与首个放置站预请求"]
         direction TB
-        FINAL_BODY["躯干沿 +Z 直线上升 10 cm，到位后回零<br/>若交接后已归零则不重复上升<br/>躯干六轴到 body_home，等待完成<br/>保持现有夹爪开度与工件记录"]
+        FINAL_BODY["躯干沿 +Z 直线上升 grasp_home_lift_m（默认10 cm，0跳过），到位后回零<br/>若交接后已归零则不重复上升<br/>躯干六轴到 body_home，等待完成<br/>保持现有夹爪开度与工件记录"]
         FINAL_ARMS["两件成功或跳过第二件：双臂同步到 grasp_success_cat_move_Arms_posture（16）<br/>等待双臂完成，保持夹爪开度"]
         FIRST_PLACE_STATION["按下一坑位与持有臂计算首个放置站<br/>优先已调姿工件<br/>只有 back 时按空手接收臂预告站点<br/>立即发起 HTTP 行车，不等待 place 命令"]
         GRASP_RESULT{"第二件是否已跳过？"}

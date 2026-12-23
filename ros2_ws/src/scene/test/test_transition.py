@@ -499,8 +499,11 @@ def test_right_lost_grip_blocks_left_approach(monkeypatch):
 
 @pytest.mark.parametrize('first', [True, False])
 @pytest.mark.parametrize('result', ['completed', 'rejected', 'stale', 'missing'])
-def test_grasp_home_waits_for_vertical_lift(monkeypatch, first, result):
+@pytest.mark.parametrize('distance', [None, .075])
+def test_grasp_home_waits_for_vertical_lift(monkeypatch, first, result, distance):
     cls, n, sent, _ = mock_scene(monkeypatch, 'left', 'front')
+    if distance is not None:
+        n.grasp_home_lift_m = distance
     if first:
         step(cls, n, sent, 1)  # photo restoration completed
     else:
@@ -518,7 +521,7 @@ def test_grasp_home_waits_for_vertical_lift(monkeypatch, first, result):
     assert n.state == 'waiting' and [name for name, _ in sent] == ['body_pose']
     command = sent[0][1]
     assert command.header.frame_id == 'body_base'
-    assert tuple(getattr(command.pose.position, k) for k in 'xyz') == pytest.approx((-.05, .02, .6))
+    assert tuple(getattr(command.pose.position, k) for k in 'xyz') == pytest.approx((-.05, .02, .5 + (distance or .10)))
     assert tuple(getattr(command.pose.orientation, k) for k in 'xyzw') == (0., .6, 0., .8)
     cls.on_control_status(n, NS(data=json.dumps(dict(state=result, task_id='lift'))))
     if result == 'rejected':
@@ -814,3 +817,19 @@ def test_back_handover_only_empty_arm_returns_pre_before_alignment(monkeypatch, 
         assert len(sent) == count + 1 and sent[-1][0] == side + '_joints'
         assert sent[-1][1].position == list(target)
     assert n.place_actions[-1] == ('dual_pre', 'pre')
+
+
+@pytest.mark.parametrize('first', [True, False])
+def test_zero_home_lift_goes_directly_to_body_home(monkeypatch, first):
+    cls, n, sent, _ = mock_scene(monkeypatch, 'left', 'back')
+    n.grasp_home_lift_m = 0.
+    n.body_pose_feedback = None
+    if first:
+        step(cls, n, sent, 1)
+    else:
+        n.post_grasp_targets = cls.final_cleanup_targets(n)
+        n.state = 'next'
+    sent.clear()
+    step(cls, n, sent, 2)
+    assert [name for name, _ in sent] == ['body_joints']
+    assert list(sent[0][1].position) == [0.] * 6

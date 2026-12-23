@@ -24,6 +24,7 @@ from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
+from .action_parameters import grasp_home_lift
 from .transition import Alignment, RightClampRecovery, RightOwnerRecovery, handover_steps, other as opposite_arm
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
@@ -38,7 +39,12 @@ from .geometry import (_parse_payload, flange_target_from_tip, joint5_restore_wa
 CARRY_PRESET = 'grasp_success_cat_move_Arms_posture'
 
 
-GRASP_HOME_LIFT = ('grasp_home_lift', 'body_pose', None, None)
+def grasp_home_lift_steps(node):
+    distance = grasp_home_lift(node)
+    return [('grasp_home_lift', 'body_pose', distance, None)] if distance > 0. else []
+
+
+
 PHOTO_PRESETS = ('body_photo', 'body_photo1', 'body_photo2')
 
 
@@ -560,7 +566,7 @@ class VisionTargets(Node):
                 if empty_result else ('body_zero', 'body_joints', (0.,) * 6, None))
         step = 'empty_carry' if empty_result else 'carry'
         # A handover has already lifted and homed the body. Only the arms moved since.
-        return ([body] if after_handover else [GRASP_HOME_LIFT, body]) + [
+        return ([body] if after_handover else [*grasp_home_lift_steps(self), body]) + [
             (f'{side}_{step}', 'joints', self.arm_positions.get((CARRY_PRESET, side)), None)
             for side in ('left', 'right')
         ]
@@ -1144,8 +1150,7 @@ class VisionTargets(Node):
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
         if step in ('grasp_home_lift', 'occluded_body_lift', 'body_pick_raise'):
             try:
-                distance = .10 if step == 'grasp_home_lift' else target
-                target, orientation = VisionTargets.body_lift_pose(self, distance)
+                target, orientation = VisionTargets.body_lift_pose(self, target)
             except ValueError as exc:
                 self.post_grasp_targets.clear()
                 self.state = 'fault'
@@ -1816,7 +1821,7 @@ class VisionTargets(Node):
             return
         if kind == 'grasp_home_lift':
             publisher = self.body_pose_publisher
-            xyz, q = VisionTargets.body_lift_pose(self, .10)
+            xyz, q = VisionTargets.body_lift_pose(self, grasp_home_lift(self))
         elif kind == 'body_pose':
             if (detail, 'body_pose') in self.arm_positions:
                 publisher = self.body_pose_publisher
@@ -2973,7 +2978,7 @@ class VisionTargets(Node):
                         self.post_grasp_targets = [
                             ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
                             ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
-                            GRASP_HOME_LIFT,
+                            *grasp_home_lift_steps(self),
                             ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None),
                             ('transfer' if source == 'left' else 'right_transfer', 'joints', source_joints, None),
                         ]
@@ -3145,7 +3150,7 @@ class VisionTargets(Node):
                     self.back_second_y = y
                     transfer = ('transfer', 'joints', self.left_post_grasp_joints, None) if self.back_first_arm == 'left' else (
                         'right_transfer', 'joints', self.right_post_grasp_joints, None)
-                    self.post_grasp_targets = [GRASP_HOME_LIFT, ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None), transfer]
+                    self.post_grasp_targets = [*grasp_home_lift_steps(self), ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None), transfer]
                     self.state = 'next'
                     self.next_at = time.monotonic() + .2
                     self.report('back_handover_queued', arm=self.back_first_arm)

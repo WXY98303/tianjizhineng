@@ -21,6 +21,7 @@ ACTION_PARAMETERS = {
     'outside_a1_positive_y_heading_max_deg': (178., 0., 360.),
     'a1_grasp_opening_m': (.020, 0., .05),
     'a1_body_j4_clearance_rad': (.25, 0., math.pi),
+    'grasp_home_lift_m': (.10, 0., 1.),
     'a1_occluded_body_lift_m': (.06, 0., 1.),
     'a1_descent_max_retries': (4, 0, 24),
     'a2_hover_height_m': (.1, 0., 1.),
@@ -38,6 +39,10 @@ ACTION_PARAMETERS = {
     'a3_opening_m': (0., 0., .05),
     'a3_reset_opening_m': (0., 0., .05),
 }
+
+
+def grasp_home_lift(node):
+    return getattr(node, 'grasp_home_lift_m', ACTION_PARAMETERS['grasp_home_lift_m'][0])
 
 
 def validate_action_parameter(name, value):

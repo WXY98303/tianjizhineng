@@ -2,6 +2,7 @@
 import math
 import time
 
+from .action_parameters import grasp_home_lift
 from .geometry import compose_pose, joint5_restore_waypoints, quaternion_multiply, relative_pose
 
 
@@ -127,7 +128,7 @@ class Alignment:
         node.place_mode = 'align_first' if first else 'align_remaining'
         node.place_active = True
         node.place_actions = handover_steps(source, before_alignment=True) if back else [('body_joints', 'body_home')]
-        if first:
+        if first and grasp_home_lift(node) > 0.:
             node.place_actions.insert(0, ('grasp_home_lift', 'body'))
         node.place_actions.append(('align_owner', self.owner))
         self.owner_j5 = 0.
