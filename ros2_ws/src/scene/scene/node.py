@@ -2293,6 +2293,13 @@ class VisionTargets(Node):
                               and self.a3_stage in ('translate', 'descend')
                               and side is not None
                               and VisionTargets.retryable_ik_rejection(status.get('reason', '')))
+                if (recover_ik and self.a3_stage == 'translate' and
+                        getattr(self, 'pick_opening', None) and getattr(self, 'a3_pick_choices', None)):
+                    self.state = 'next'
+                    self.next_at = time.monotonic() + .2
+                    self.report('retrying_orientation', arm=side, reason=reason,
+                                remaining=len(self.a3_pick_choices))
+                    return
                 self.targets.clear()
                 if recover_ik:
                     self.grasp_target = None
@@ -3071,6 +3078,7 @@ class VisionTargets(Node):
             self.a3_grasp = is_a3
             self.a3_stage = 'translate'
             self.a3_orientation = None
+            self.a3_pick_choices = None
             self.a3_motion_pending = False
             self.a2_y_constraint = None
             if is_a3:
@@ -3202,6 +3210,8 @@ class VisionTargets(Node):
                 fixed_orientation = vertical_tool_orientation(parsed[0][1])
                 if getattr(self, 'grasp_process', 'stir') == 'grasp':
                     fixed_orientation = radial_pick_orientation(parsed[0][1])
+                    if is_a3:
+                        self.a2_y_constraint['mode'] = 'a3_pick_tip_only'
                     small = is_a3 and label == '无遮挡背面'
                     self.pick_side = side
                     self.pick_opening = .040 if small else .050
@@ -3460,13 +3470,15 @@ class VisionTargets(Node):
             actual_orientation = tuple(getattr(feedback.pose.orientation, axis) for axis in 'xyzw')
             orientation = actual_orientation if stage == 'translate' else self.a3_orientation
             if stage == 'translate' and getattr(self, 'pick_opening', None):
-                candidates = radial_pick_candidates(self.targets[0][2])
-                if self.allow_tool_z_rotation:
-                    # Minimize the rotation from the measured preset before descending.
-                    _, orientation = max(candidates, key=lambda item: abs(sum(
-                        a*b for a, b in zip(actual_orientation, item[1]))))
-                else:
-                    orientation = candidates[0][1]
+                if self.a3_pick_choices is None:
+                    choices = radial_pick_candidates(self.targets[0][2])
+                    # Within each deviation prefer the smaller turn from the preset.
+                    self.a3_pick_choices = sorted(choices, key=lambda item: (
+                        abs(math.remainder(item[0], 180.)),
+                        -abs(sum(a*b for a, b in zip(actual_orientation, item[1])))
+                    )) if self.allow_tool_z_rotation else choices[:1]
+                yaw, orientation = self.a3_pick_choices.pop(0)
+                self.report('a3_pick_orientation', arm=side, tool_z_rotation_deg=yaw)
             if orientation is None:
                 raise ValueError('Missing locked outside A2 orientation for descent')
             flange, orientation = flange_target_from_tip(tip_target, orientation, self.tool_tip_offset_z_m)
@@ -3601,6 +3613,9 @@ class VisionTargets(Node):
                                    for yaw, q in self.yaw_candidates[self.yaw_index:]]}
             if a2_ranked:
                 data['rank_flow'] = 'A2'
+                if getattr(self, 'pick_opening', None):
+                    for candidate in data['candidates']:
+                        candidate['radial_pick'] = True
             if data['constrained']:
                 data['position2_y_m'] = self.elbow_position2_y_m
             message = String()

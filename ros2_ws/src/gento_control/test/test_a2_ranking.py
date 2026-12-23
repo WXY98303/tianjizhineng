@@ -63,3 +63,11 @@ def test_budget_selects_only_completed_approach(monkeypatch):
     monkeypatch.setattr('gento_control.a1_ranking.time.monotonic',lambda:next(ticks))
     _,_,info=rank_a2_candidates(p,0,candidates,max_seconds=1.)
     assert calls==[0] and not info['a2_search_complete']
+
+
+@pytest.mark.parametrize('exact,expected', [(path(0,30), 0), (ValueError('IK'), 1)])
+def test_pick_prefers_smaller_radial_error(exact, expected):
+    planner, choices, _ = make_planner([exact, path(0,10), path(0,1)])
+    for item, yaw in zip(choices, [180., -175., 10.]):
+        item.update(radial_pick=True, yaw_deg=yaw)
+    assert rank_a2_candidates(planner, 0, choices)[1] == expected

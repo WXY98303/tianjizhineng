@@ -93,6 +93,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
             return json.loads(msg.data)['orientation']
         return [getattr(msg.pose.orientation, axis) for axis in 'xyzw']
 
+    if outside:
+        for msg in (approach, descent, lift):
+            assert json.loads(msg.data)['y_constraint']['mode'] == 'a3_pick_tip_only'
     q = orientation(approach)
     assert orientation(descent) == pytest.approx(q)
     assert abs(rotate_vector(q, (1., 0., 0.))[1]) == pytest.approx(1.)
@@ -106,8 +109,47 @@ def test_radial_jaws_ignore_local_spin(tilt):
     q = quaternion_multiply(yaw, (math.sin(half), 0., 0., math.cos(half)))
     q = quaternion_multiply(q, (0., 0., .6, .8))
     choices = radial_pick_candidates(radial_pick_orientation(q))
-    assert [angle for angle, _ in choices] == [0., 180.]
-    for _, pose in choices:
+    assert [abs(math.remainder(angle, 180.)) for angle, _ in choices] == [0., 0.] + [5.]*4 + [10.]*4
+    assert len(set(angle for angle, _ in choices)) == 10
+    for angle, pose in choices:
         x, y, z = rotate_vector(pose, (1., 0., 0.))
-        assert abs(-math.sin(.62)*x + math.cos(.62)*y) == pytest.approx(1.)
+        assert abs(-math.sin(.62)*x + math.cos(.62)*y) == pytest.approx(abs(math.cos(math.radians(angle))))
         assert z == pytest.approx(0.)
+
+
+def test_a3_retries_only_unexecuted_approach_and_locks_descent(monkeypatch):
+    node, s, sent, reports = make_scene(monkeypatch, 'left', second=True)
+    s.grasp_process = 'grasp'
+    s.allow_tool_z_rotation = True
+    s.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
+    s.get_clock = lambda: NS(now=lambda: NS(nanoseconds=10**9, to_msg=lambda: NS(sec=1, nanosec=0)))
+    s.elbow_target_publishers = {'left': NS(get_subscription_count=lambda: 1,
+                                            publish=lambda msg: sent.append(('line', msg)))}
+    data = json.loads(payload('left'))
+    data['position2']['y'] = .30
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    angles = []
+    for task in range(40):
+        if getattr(s, 'a3_motion_pending', False):
+            q = json.loads(sent[-1][1].data)['orientation']
+            if s.a3_stage == 'descend':
+                assert q == pytest.approx(locked)
+                assert angles == pytest.approx([0.]*2 + [5.]*4 + [10.], abs=1e-5)
+                return
+            angles.append(math.degrees(math.acos(min(1., abs(rotate_vector(q, (1., 0., 0.))[1])))))
+            if len(angles) < 7:
+                node.on_control_status(s, NS(data=json.dumps(dict(
+                    state='rejected', task_id=f'ik-{task}', reason='arm0 no legal IK'))))
+                assert s.state == 'next' and not s.post_grasp_targets
+                continue
+            locked = q
+        if s.gripper_pending:
+            arm, target, step, stamp = s.gripper_pending
+            s.gripper_pending = (arm, target, step, stamp - 1.)
+            node.on_gripper_state(s, arm, NS(stamp=NS(sec=1, nanosec=0), valid=True, enabled=True,
+                error_code=0, command_id=1, position_m=target, target_position_m=target, at_target=True,
+                target_active=True, current_limit_reached=False, holding_position=False))
+            continue
+        advance(node, s, task)
+    pytest.fail('No locked A3 descent')

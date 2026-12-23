@@ -52,7 +52,7 @@ def limit_y(arm, position2_y_m):
 def constraint_reference(position2_y_m, constraint):
     if constraint is None:
         return position2_y_m
-    if not isinstance(constraint, dict) or set(constraint) != {'mode', 'high_side_y_m'} or constraint['mode'] != 'a3_high_side':
+    if not isinstance(constraint, dict) or set(constraint) != {'mode', 'high_side_y_m'} or constraint['mode'] not in ('a3_high_side', 'a3_pick_tip_only'):
         raise ValueError('Invalid Y constraint profile')
     y = constraint['high_side_y_m']
     limit_y(0, y)
@@ -60,8 +60,10 @@ def constraint_reference(position2_y_m, constraint):
 
 
 def allowed(joints, model, arm, position2_y_m, constraint=None):
-    y = center(joints, model)[1]
     bound = limit_y(arm, constraint_reference(position2_y_m, constraint))
+    if constraint and constraint['mode'] == 'a3_pick_tip_only':
+        return True
+    y = center(joints, model)[1]
     if constraint is not None:
         return y < bound if arm == 0 else y > bound
     return y <= bound+1e-9 if arm == 0 else y >= bound-1e-9
@@ -105,6 +107,8 @@ def tip_allowed(joints, model, arm, position2_y_m, offset_m, constraint=None):
 def check_path(path, model, arm, position2_y_m, tool_tip_offset_z_m, constraint=None,
                samples=None, checkpoint=lambda: None):
     bound = limit_y(arm, constraint_reference(position2_y_m, constraint))
+    if constraint and constraint['mode'] == 'a3_pick_tip_only':
+        bound = None
     tip_bound = tip_limit_y(arm, position2_y_m, constraint)
     validate_tool_offset(tool_tip_offset_z_m)
     elbow_operator = ("<" if arm == 0 else ">") if constraint is not None else ("<=" if arm == 0 else ">=")
@@ -117,7 +121,7 @@ def check_path(path, model, arm, position2_y_m, tool_tip_offset_z_m, constraint=
         elbow_point, tip_point = geometry_points(q, model, tool_tip_offset_z_m)
         ey, ty = elbow_point[1], tip_point[1]
         ys.append(ey)
-        elbow_ok = ((ey < bound if arm == 0 else ey > bound) if constraint is not None
+        elbow_ok = bound is None or ((ey < bound if arm == 0 else ey > bound) if constraint is not None
                     else (ey <= bound+1e-9 if arm == 0 else ey >= bound-1e-9))
         if not elbow_ok:
             raise ValueError(f'arm{arm} elbow Y constraint failed at point {i}: '

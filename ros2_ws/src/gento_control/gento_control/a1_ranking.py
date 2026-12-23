@@ -110,6 +110,11 @@ def rank_a2_candidates(planner, arm, candidates, max_seconds=45.):
         planner.check_cancel()
         if summaries and time.monotonic() >= deadline:
             break
+        yaw = candidate['yaw_deg']
+        deviation = abs(math.remainder(yaw, 180.)) if candidate.get('radial_pick') else 0.
+        if best is not None and deviation > best[0][0]:
+            summaries.append({'yaw_deg': yaw, 'skipped': 'smaller radial deviation feasible'})
+            continue
         try:
             plans, info = planner.pose_ptp(arm, candidate['matrix'])
             start = planner.snapshot['joints'][arm]
@@ -118,7 +123,7 @@ def rank_a2_candidates(planner, arm, candidates, max_seconds=45.):
             spans = [hi-lo for lo, hi in planner.limits[arm]]
             total = sum(abs(b-a)/span for qa,qb in zip([start]+path, path)
                         for a,b,span in zip(qa,qb,spans)) / 7.
-            key = (total, abs(candidate['yaw_deg']), candidate['yaw_deg'])
+            key = (deviation, total, abs(yaw), yaw)
             summary = {'yaw_deg': candidate['yaw_deg'], 'joint_motion': total,
                        'segments': 1, 'sample_count': len(path)}
             if best is None or key < best[0]:

@@ -1,4 +1,4 @@
-当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用photoN_A3.yaml；专用参数统一使用a3_*，控制约束profile统一为a3_high_side。
+当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用photoN_A3.yaml；专用参数统一使用a3_*，拨动使用a3_high_side。A3外夹使用a3_pick_tip_only，接近、下降及手臂抬升仅限制尖端Y（左≤H.y+20mm，右≥H.y−20mm），不限制肘部Y。A2/A3外夹允许径向偏差0°、±5°、±10°及180°对称姿态。
 
 config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_photo1（编号 2）加载 photo1_A1.yaml 至 photo1_A3.yaml，body_photo2（编号 17）加载 photo2_A1.yaml 至 photo2_A3.yaml。下文 photoN 中 N 为 1 或 2。
 

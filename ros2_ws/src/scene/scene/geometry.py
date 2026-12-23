@@ -271,8 +271,10 @@ def radial_pick_orientation(orientation):
 
 
 def radial_pick_candidates(orientation):
-    """A half turn swaps the two fingers without changing the closing axis."""
-    return [(0., orientation), (180., quaternion_multiply(orientation, (0., 0., 1., 0.)))]
+    """Try exact radial alignment, then 5 and 10 degrees on either side."""
+    choices = [(yaw, q) for yaw, q in tool_z_rotations(orientation, 5)
+               if abs(math.remainder(yaw, 180.)) <= 10.]
+    return sorted(choices, key=lambda item: abs(math.remainder(item[0], 180.)))
 
 
 def vertical_tool_orientation(orientation):

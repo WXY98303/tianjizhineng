@@ -68,3 +68,21 @@ def test_invalid_mqtt_y_never_uses_a_fallback(value):
     from gento_control.elbow import limit_y
     with pytest.raises(ValueError):limit_y(0,value)
     with pytest.raises(ValueError):check_path([],model(),0,value,.20)
+
+
+@pytest.mark.parametrize('arm,sign', [(0, 1), (1, -1)])
+def test_pick_only_relaxes_elbow_and_checks_every_tip(monkeypatch, arm, sign):
+    from gento_control import elbow
+    q = [0.]*7
+    profile = dict(mode='a3_pick_tip_only', high_side_y_m=0.)
+    assert not allowed(q, model(), arm, 0., dict(profile, mode='a3_high_side'))
+    assert allowed(q, model(), arm, 0., profile)
+    assert elbow.tip_allowed(q, model(20*sign), arm, 0., .2, profile)
+    assert not elbow.tip_allowed(q, model(21*sign), arm, 0., .2, profile)
+    monkeypatch.setattr(elbow, 'geometry_points', lambda j, m, o: ([0., 0., 0.], [0., j[0]*sign, 0.]))
+    assert check_path([q], model(), arm, 0., .2, profile)['limit_y_m'] is None
+    for index in range(3):
+        path = [[.02]*7 for _ in range(3)]
+        path[index][0] = .021
+        with pytest.raises(ValueError, match=f'tool-tip Y constraint failed at point {index}'):
+            check_path(path, model(), arm, 0., .2, profile)
