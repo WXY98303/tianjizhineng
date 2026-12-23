@@ -4,6 +4,7 @@ import time
 from types import SimpleNamespace as NS
 
 import pytest
+from scene.geometry import quaternion_multiply, radial_pick_candidates, radial_pick_orientation, rotate_vector
 from test_a2 import advance, make_scene, payload
 
 
@@ -15,6 +16,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     node, s, sent, reports = make_scene(monkeypatch, side, second=True)
     previous = s.attached_workpiece
     s.grasp_process = 'grasp'
+    s.allow_tool_z_rotation = True
     s.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
     s.get_clock = lambda: NS(now=lambda: NS(nanoseconds=10**9, to_msg=lambda: NS(sec=1, nanosec=0)))
     s.elbow_target_publishers = {side: NS(get_subscription_count=lambda: 1,
@@ -85,3 +87,27 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     assert (body.orientation.y, body.orientation.w) == pytest.approx((.6, .8))
     lift = sent[-7][1]
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
+    approach, descent = (sent[1][1], sent[3][1]) if outside else (sent[0][1], sent[2][1])
+    def orientation(msg):
+        if outside:
+            return json.loads(msg.data)['orientation']
+        return [getattr(msg.pose.orientation, axis) for axis in 'xyzw']
+
+    q = orientation(approach)
+    assert orientation(descent) == pytest.approx(q)
+    assert abs(rotate_vector(q, (1., 0., 0.))[1]) == pytest.approx(1.)
+    assert rotate_vector(q, (0., 0., 1.)) == pytest.approx((0., 0., -1.))
+
+
+@pytest.mark.parametrize('tilt', [35, 90, 135])
+def test_radial_jaws_ignore_local_spin(tilt):
+    half = math.radians(tilt)/2
+    yaw = (0., 0., math.sin(.31), math.cos(.31))
+    q = quaternion_multiply(yaw, (math.sin(half), 0., 0., math.cos(half)))
+    q = quaternion_multiply(q, (0., 0., .6, .8))
+    choices = radial_pick_candidates(radial_pick_orientation(q))
+    assert [angle for angle, _ in choices] == [0., 180.]
+    for _, pose in choices:
+        x, y, z = rotate_vector(pose, (1., 0., 0.))
+        assert abs(-math.sin(.62)*x + math.cos(.62)*y) == pytest.approx(1.)
+        assert z == pytest.approx(0.)

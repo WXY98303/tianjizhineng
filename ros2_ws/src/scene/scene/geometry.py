@@ -258,6 +258,23 @@ def high_to_low_push(center, orientation, diameter=.162, outside=.010, distance=
     return start, end
 
 
+def radial_pick_orientation(orientation):
+    """Point tool Z down and align jaw travel (tool X) with the high-side radius."""
+    q = _unit_quaternion(dict(zip('xyzw', orientation)), 'Workpiece orientation')
+    nx, ny, nz = rotate_vector(q, (0., 0., 1.))
+    # The projected normal remains defined even for a vertical disc.
+    if math.hypot(nx, ny) < 1e-8:
+        raise ValueError('Workpiece has no unambiguous radial pick direction')
+    sign = -1 if nz >= 0 else 1
+    half = math.atan2(sign * ny, sign * nx) / 2
+    return (math.cos(half), math.sin(half), 0., 0.)
+
+
+def radial_pick_candidates(orientation):
+    """A half turn swaps the two fingers without changing the closing axis."""
+    return [(0., orientation), (180., quaternion_multiply(orientation, (0., 0., 1., 0.)))]
+
+
 def vertical_tool_orientation(orientation):
     """Keep the MQTT local-X horizontal heading, with tool +Z at body_base -Z."""
     q = _unit_quaternion(dict(zip('xyzw', orientation)), 'Workpiece orientation')

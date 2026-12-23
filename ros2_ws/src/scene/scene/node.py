@@ -29,7 +29,7 @@ from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
 from .geometry import (_parse_payload, flange_target_from_tip, joint5_restore_waypoints,
-                       parse_vision_message, relative_pose, compose_pose, classify_grasp, high_to_low_push, high_side_edge, high_side_inset, vertical_tool_orientation, rotate_vector, rotation_matrix, quaternion_multiply,
+                       parse_vision_message, relative_pose, compose_pose, classify_grasp, high_to_low_push, high_side_edge, high_side_inset, radial_pick_candidates, radial_pick_orientation, vertical_tool_orientation, rotate_vector, rotation_matrix, quaternion_multiply,
                        route_targets, tool_z_rotation_matrix,
                        tool_z_rotations, undo_tool_z_matrix, undo_tool_z_rotation,
                        workpiece_pose_from_flange)
@@ -3199,6 +3199,7 @@ class VisionTargets(Node):
                 position2, _ = routed[1][1]
                 fixed_orientation = vertical_tool_orientation(parsed[0][1])
                 if getattr(self, 'grasp_process', 'stir') == 'grasp':
+                    fixed_orientation = radial_pick_orientation(parsed[0][1])
                     small = is_a3 and label == '无遮挡背面'
                     self.pick_side = side
                     self.pick_opening = .040 if small else .050
@@ -3210,6 +3211,7 @@ class VisionTargets(Node):
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
                     self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
+                                jaw_axis_xyz=rotate_vector(fixed_orientation, (1., 0., 0.)),
                                 lift_m=.050, body_lift_m=.050, reset_with_pre=True)
                 elif is_a3:
                     start = (edge if label == '无遮挡背面' else
@@ -3455,6 +3457,14 @@ class VisionTargets(Node):
                 raise ValueError(f'No fresh {side} flange feedback after high-inclination preset')
             actual_orientation = tuple(getattr(feedback.pose.orientation, axis) for axis in 'xyzw')
             orientation = actual_orientation if stage == 'translate' else self.a3_orientation
+            if stage == 'translate' and getattr(self, 'pick_opening', None):
+                candidates = radial_pick_candidates(self.targets[0][2])
+                if self.allow_tool_z_rotation:
+                    # Minimize the rotation from the measured preset before descending.
+                    _, orientation = max(candidates, key=lambda item: abs(sum(
+                        a*b for a, b in zip(actual_orientation, item[1]))))
+                else:
+                    orientation = candidates[0][1]
             if orientation is None:
                 raise ValueError('Missing locked outside A2 orientation for descent')
             flange, orientation = flange_target_from_tip(tip_target, orientation, self.tool_tip_offset_z_m)
@@ -3538,6 +3548,9 @@ class VisionTargets(Node):
             if (not self.restore_mode and (self.target_index == 1 or
                     (getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3') and self.target_index > 1))):
                 self.yaw_candidates = [self.position1_solution]
+            elif (not self.restore_mode and getattr(self, 'pick_opening', None)
+                  and self.allow_tool_z_rotation):
+                self.yaw_candidates = radial_pick_candidates(orientation)
             else:
                 self.yaw_candidates = (list(tool_z_rotations(orientation))
                                        if self.allow_tool_z_rotation
