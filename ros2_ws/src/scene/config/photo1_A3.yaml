@@ -15,6 +15,9 @@ scene_vision_targets:
     a3_high_side_inset_m: 0.01
     # 背面小圆筒端面直径，m；原始position2为端面圆心，无轴向补偿。
     a3_back_diameter_m: 0.08
+    # grasp 背面小圆筒相对最高边沿的悬停高度和下探深度，单位 m。
+    a3_back_pick_hover_height_m: 0.030
+    a3_back_pick_depth_m: 0.005
     # 仅越界A3：此值≤position2.X≤大前移阈值时中前移，m。
     a3_body_x_mid_threshold_m: 0.73
     # 仅越界A3：position2.X严格大于此值才大前移，m。

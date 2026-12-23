@@ -6,6 +6,9 @@ scene_vision_targets:
   ros__parameters:
     # grasp 背面外夹以 position2 为小圆筒端面中心，含有遮挡背面，m。
     a2_back_diameter_m: 0.080
+    # grasp 背面小圆筒相对最高边沿的悬停高度和下探深度，单位 m。
+    a2_back_pick_hover_height_m: 0.030
+    a2_back_pick_depth_m: 0.005
     # 正面外夹及原拨动的大圆直径，m。
     a2_workpiece_diameter_m: 0.162
     # 起点E在真实高侧边沿的水平外侧距离，m。

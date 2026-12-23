@@ -24,7 +24,7 @@ from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
-from .action_parameters import grasp_home_lift
+from .action_parameters import ACTION_PARAMETERS, grasp_home_lift
 from .transition import Alignment, RightClampRecovery, RightOwnerRecovery, handover_steps, other as opposite_arm
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
@@ -3234,8 +3234,15 @@ class VisionTargets(Node):
                         target_diameter = (getattr(self, 'a2_back_diameter_m', .080) if small else
                                            getattr(self, 'a2_workpiece_diameter_m', .162))
                         edge = high_side_edge(position2, parsed[0][1], target_diameter)
-                    hover = (*edge[:2], edge[2] + (.030 if small else .040))
-                    down = (*edge[:2], edge[2] - .010)
+                    hover_height, depth = .040, .010
+                    if small:
+                        prefix = flow.lower() + '_back_pick_'
+                        height_key = prefix + 'hover_height_m'
+                        depth_key = prefix + 'depth_m'
+                        hover_height = getattr(self, height_key, ACTION_PARAMETERS[height_key][0])
+                        depth = getattr(self, depth_key, ACTION_PARAMETERS[depth_key][0])
+                    hover = (*edge[:2], edge[2] + hover_height)
+                    down = (*edge[:2], edge[2] - depth)
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
                     self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
                                 label=label, diameter_m=target_diameter,

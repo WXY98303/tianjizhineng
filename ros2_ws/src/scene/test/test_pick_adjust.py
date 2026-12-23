@@ -14,6 +14,11 @@ from test_a2 import advance, make_scene, payload
 @pytest.mark.parametrize('empty', [False, True])
 def test_pick_adjust(monkeypatch, side, outside, back, empty):
     node, s, sent, reports = make_scene(monkeypatch, side, second=True)
+    height, depth = .030, .005
+    if empty:
+        s.a2_back_pick_hover_height_m, s.a2_back_pick_depth_m = .025, .007
+        s.a3_back_pick_hover_height_m, s.a3_back_pick_depth_m = .032, .006
+        height, depth = (.032, .006) if outside else (.025, .007)
     previous = s.attached_workpiece
     s.grasp_process = 'grasp'
     s.allow_tool_z_rotation = True
@@ -30,7 +35,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     width = .04 if small else .05
     radius = .04 if small else .081
     z = .5 + radius * math.sin(math.pi / 3)
-    assert [t[3][2] for t in s.targets] == pytest.approx([z + (.03 if small else .04), z - .01])
+    assert [t[3][2] for t in s.targets] == pytest.approx([z + (height if small else .04), z - (depth if small else .01)])
     assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
     opens = []
     for task in range(40):
@@ -158,13 +163,13 @@ def test_a3_retries_only_unexecuted_approach_and_locks_descent(monkeypatch):
 @pytest.mark.parametrize('side,label,center,q,down_mm', [
     ('left', '无遮挡背面', (0.5865800313626551, 0.1203257835477697, 0.2779767046556047),
      (-0.2098250419620785, 0.06091336055734953, 0.4994155731708577, 0.8383597673705754),
-     (595.697, 85.312, 285.033)),
+     (595.697, 85.312, 290.033)),
     ('right', '有遮挡背面', (0.8358474746685375, 0.034929531516201644, 0.3433990891942936),
      (0.5228095082328752, 0.7924571869636207, 0.1264277102136097, 0.287572354410413),
-     (867.496, 29.53, 357.258)),
+     (867.496, 29.53, 362.258)),
     ('right', '有遮挡背面', (0.8361587922917191, 0.035191937165483515, 0.34318364291574477),
      (0.5242095291638952, 0.7922482926070764, 0.1224254216532681, 0.2873308694309732),
-     (867.825, 29.372, 356.92)),
+     (867.825, 29.372, 361.92)),
 ])
 def test_back_pick_from_logged_measurements(monkeypatch, side, label, center, q, down_mm):
     node, s, _, reports = make_scene(monkeypatch, side, second=side == 'right')
@@ -182,4 +187,4 @@ def test_back_pick_from_logged_measurements(monkeypatch, side, label, center, q,
     assert plan['flow'] == 'A2' and plan['diameter_m'] == .08
     assert plan['opening_m'] == .04
     assert [v*1000 for v in plan['down_m']] == pytest.approx(down_mm, abs=.001)
-    assert plan['hover_m'][2] - plan['down_m'][2] == pytest.approx(.04)
+    assert plan['hover_m'][2] - plan['down_m'][2] == pytest.approx(.035)
