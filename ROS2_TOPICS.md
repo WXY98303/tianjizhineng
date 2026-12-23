@@ -177,7 +177,7 @@ ros2 topic pub --once /gento_control/right/rotate_tcp geometry_msgs/msg/Vector3S
 
 | 控制话题 | 作用 |
 | --- | --- |
-| `/gento_control/body/target_joints` | 躯干六轴绝对关节目标，六轴全零时驱动先规划 J4、J3 交替各两次，最后同步归零。全程检查前伸和后摆 |
+| `/gento_control/body/target_joints` | 躯干六轴绝对关节目标，六轴全零时驱动先规划 J4、J3 交替各两次，最后同步归零。回零时 X 可超出起终点区间 |
 | `/gento_control/body/target_pose` | 躯干第六轴 `BD_J6` 的绝对位姿目标，执行运动 |
 | `/gento_control/body/preview_pose` | 对躯干位姿目标求解预览，不执行运动 |
 | `/gento_control/body/target_pose_ptp` | 躯干位姿目标，只求终点逆解并执行关节位置运动，末端路径不保证直线 |

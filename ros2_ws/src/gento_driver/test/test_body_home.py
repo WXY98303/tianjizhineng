@@ -7,7 +7,7 @@ import pytest
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from gento_interfaces.action import ExecuteTrajectory
-from gento_driver.body_home import check_home_x, frame_x, home_x_limits, plan_home
+from gento_driver.body_home import check_home_fk, plan_home
 from gento_driver.body_kinematics import LunaBodyKinematics
 from gento_driver.conversions import JOINT_NAMES, BODY_JOINT_NAMES
 from gento_driver.safety import validate_goal
@@ -25,8 +25,11 @@ def hardware():
               read_body_rate_limits=lambda: dict(speed=[20.]*6, acceleration=[25.]*6))
 
 
-def test_staged_return_runs_through_driver_checks():
-    origin = [0., 6.22, -43.68, -4.78, 0., -28.65]
+FIELD_START = [0., 20.802, -52.26, -25.115, 0., 0.]
+
+
+@pytest.mark.parametrize('origin', [FIELD_START, PHOTO2, [0., 6.22, -43.68, -4.78, 0., -28.65]])
+def test_staged_return_runs_through_driver_checks(origin):
     h = hardware()
     state = dict(session_id='test', joints=[[0.]*7]*2, body=origin,
                  controller={'body': {'set': dict(vel_ratio=5., acc_ratio=5.)}})
@@ -40,8 +43,6 @@ def test_staged_return_runs_through_driver_checks():
     path = plans[3]
     assert not lines and len(path) > 50 and path[0] == origin and path[-1] == [0.]*6
     model = LunaBodyKinematics()
-    limits = home_x_limits(model.forward_with_arm_bases(origin),
-                           model.forward_with_arm_bases([0.]*6))
     assert [stop[0] for stop in path.stops.values()] == ['J4', 'J3', 'J4', 'J3']
     start = 0
     expected = origin.copy()
@@ -53,39 +54,28 @@ def test_staged_return_runs_through_driver_checks():
         start = end
     for point in path[start:]:
         assert point == pytest.approx([v * point[1] / origin[1] for v in expected])
-    for point in path:
-        check_home_x(model.forward_with_arm_bases(point), limits, 1e-6, 'test')
+    if origin == FIELD_START:
+        stages = [model.forward_with_arm_bases(path[end-1]) for end in path.stops]
+        assert stages[1][0][0][3] == pytest.approx(-33.7723, abs=.001)
+        assert stages[3][0][0][3] == pytest.approx(-124.2397, abs=.001)
+        assert stages[3][1][0][0][3] == pytest.approx(-90.1886, abs=.001)
     h.body_limits[2] = [-40., 80.]
     with pytest.raises(ValueError, match='joint3 exceeds limits'):
         validate_goal(goal, state, h, 0)
 
 
-def test_refuse_photo2_before_motion_and_timeout():
+def test_refuse_timeout():
     h = hardware()
-    with pytest.raises(ValueError, match='BD_J6 backward excursion at stage 2'):
-        plan_home(PHOTO2, h.read_body_rate_limits(), h)
     h.c.timeout = 2.
     with pytest.raises(ValueError, match='timeout'):
         plan_home(PHOTO2, h.read_body_rate_limits(), h)
 
 
-def test_arm_base_forward_excursion_while_tip_stays_fixed():
-    model = LunaBodyKinematics()
-    zero = model.forward_with_arm_bases([0.]*6)
-    tilted = model.forward_with_arm_bases([0., 0., 0., -2., 0., 0.])
-    assert frame_x(*zero)[0] == pytest.approx(frame_x(*tilted)[0])
-    with pytest.raises(ValueError, match='left_base forward excursion'):
-        check_home_x(tilted, home_x_limits(zero, zero), 1., 'feedback')
-
-
-def test_photo2_moving_j3_one_third_first_exceeds_rear_boundary():
-    model = LunaBodyKinematics()
-    limits = home_x_limits(model.forward_with_arm_bases(PHOTO2),
-                           model.forward_with_arm_bases([0.]*6))
-    partial = PHOTO2.copy()
-    partial[2] *= 2/3
-    with pytest.raises(ValueError, match='BD_J6 backward excursion'):
-        check_home_x(model.forward_with_arm_bases(partial), limits, 1., 'feedback')
+def test_home_still_rejects_nonfinite_feedback():
+    body, bases = LunaBodyKinematics().forward_with_arm_bases(PHOTO2)
+    bases[1][0][3] = float('nan')
+    with pytest.raises(ValueError, match='Nonfinite'):
+        check_home_fk(body, bases)
 
 
 def test_stop_before_first_home_point():
@@ -99,10 +89,10 @@ def test_stop_before_first_home_point():
         plan_home(PHOTO2, h.read_body_rate_limits(), h)
 
 
-@pytest.mark.parametrize('damage', [False, True])
-def test_home_stream_and_feedback_stop(graph, damage):
+@pytest.mark.parametrize('sign', [-1., 1.])
+def test_home_stream_crosses_endpoint_x_and_settles(graph, sign):
     g = graph
-    origin = [0., .1, -.7, -.2, 0., 0.]
+    origin = [0., sign*.5, -sign*.7, -sign*.2, 0., 0.]
     with g.driver.sdk_lock:
         g.robot.body_positions = origin[:]
     commands = []
@@ -112,8 +102,6 @@ def test_home_stream_and_feedback_stop(graph, damage):
         result = send(obj, point)
         if obj == 3:
             commands.append(point[:])
-            if damage and len(commands) == 4:
-                g.robot.body_positions[1] -= 1.
         return result
 
     g.robot.runtime_set_joint_pos_cmd = record
@@ -122,23 +110,19 @@ def test_home_stream_and_feedback_stop(graph, damage):
     msg = JointState(name=BODY_JOINT_NAMES, position=[0.]*6)
     msg.header.stamp = g.client.get_clock().now().to_msg()
     pub.publish(msg)
-    until(lambda: len(commands) >= 4)
-    if not damage:
-        until(lambda: len(commands) >= 51)
-        time.sleep(.25)
-        assert len(commands) == 51
-        assert commands[-1][3] == pytest.approx(origin[3] * 2/3)
+    until(lambda: len(commands) >= 51)
+    time.sleep(.25)
+    assert len(commands) == 51
+    assert commands[-1][3] == pytest.approx(origin[3] * 2/3)
     until(lambda: not g.control.busy, timeout=15.)
     assert commands[0] == origin
-    if damage:
-        assert g.driver.failed and len(commands) == 4
-        assert 'forward excursion' in g.driver.last_fault
-        assert ('stop', 11) in g.robot.calls
-    else:
-        assert not g.driver.failed and len(commands) >= 251
-        first_j2 = next(k for k, q in enumerate(commands) if q[1] != origin[1])
-        assert commands[first_j2-1][2:4] == pytest.approx([origin[2]/3, origin[3]/3])
-        assert commands[-1] == [0.]*6
+    assert not g.driver.failed and len(commands) >= 251
+    first_j2 = next(k for k, q in enumerate(commands) if q[1] != origin[1])
+    assert commands[first_j2-1][2:4] == pytest.approx([origin[2]/3, origin[3]/3])
+    assert commands[-1] == [0.]*6
+    model = LunaBodyKinematics()
+    x = [model.forward(q)[0][3] for q in commands]
+    assert min(x) < min(x[0], x[-1]) or max(x) > max(x[0], x[-1])
 
 
 def test_final_stage_requires_continuous_feedback_before_j2(monkeypatch):

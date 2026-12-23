@@ -5,24 +5,9 @@ from .body_cartesian import FREQUENCY, blend
 from .body_kinematics import LunaBodyKinematics
 
 
-def frame_x(body, bases):
-    values = (body[0][3], bases[0][0][3], bases[1][0][3])
-    if not all(math.isfinite(x) for x in values):
+def check_home_fk(body, bases):
+    if not all(math.isfinite(frame[0][3]) for frame in (body, *bases)):
         raise ValueError('Nonfinite body home FK')
-    return values
-
-
-def home_x_limits(start, end):
-    return tuple((min(a, b), max(a, b)) for a, b in zip(frame_x(*start), frame_x(*end)))
-
-
-def check_home_x(frames, limits, tolerance_mm, sample):
-    for name, x, (low, high) in zip(('BD_J6', 'left_base', 'right_base'), frame_x(*frames), limits):
-        if not low - tolerance_mm <= x <= high + tolerance_mm:
-            direction = 'forward' if x > high else 'backward'
-            raise ValueError(f'Body home {name} {direction} excursion at {sample}: '
-                             f'x={x:.6f} mm, range=[{low:.6f}, {high:.6f}] mm, '
-                             f'tolerance={tolerance_mm:g} mm')
 
 
 SETTLE_S = .5
@@ -50,12 +35,10 @@ def home_stages(origin):
 def plan_home(origin, rates, hardware):
     """Validate the entire return before sending the first stage."""
     model = LunaBodyKinematics()
-    limits = home_x_limits(model.forward_with_arm_bases(origin),
-                           model.forward_with_arm_bases([0.] * 6))
     path = HomePath()
     start = list(origin)
     for stage, (name, target) in enumerate(home_stages(origin), 1):
-        samples = _segment(start, target, rates, hardware, model, limits, stage)
+        samples = _segment(start, target, rates, hardware, model)
         # Keep the shared boundary once. All segments start and end at rest.
         path.extend(samples[1:] if path else samples)
         if name != 'zero':
@@ -67,7 +50,7 @@ def plan_home(origin, rates, hardware):
     return path
 
 
-def _segment(origin, target, rates, hardware, model, limits, stage):
+def _segment(origin, target, rates, hardware, model):
     c = hardware.c
     start = model.forward(origin)
     delta = [b - a for a, b in zip(origin, target)]
@@ -88,7 +71,7 @@ def _segment(origin, target, rates, hardware, model, limits, stage):
             fraction = blend(i / steps)
             point = target.copy() if i == steps else [q + d * fraction for q, d in zip(origin, delta)]
             frames = model.forward_with_arm_bases(point)
-            check_home_x(frames, limits, 1e-6, f'stage {stage} point {i}')
+            check_home_fk(*frames)
             body = frames[0]
             distance_m = math.dist([row[3] for row in body[:3]],
                                    [row[3] for row in previous[:3]]) / 1000.

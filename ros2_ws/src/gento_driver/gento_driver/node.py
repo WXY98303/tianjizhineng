@@ -30,7 +30,7 @@ from .sdk_ops import tracking_sample
 from .safety import validate_goal, line_error, EntryStateChanged
 from .body_kinematics import LunaBodyKinematics, pose_error
 from .body_cartesian import plan_body_line
-from .body_home import SETTLE_S, home_x_limits, check_home_x
+from .body_home import SETTLE_S, check_home_fk
 
 
 BODY_STREAM_MAX_DELAY_S = 0.100
@@ -528,12 +528,8 @@ class Bridge(Node):
                                 max(abs(entry), abs(following - entry)) * 50 > caps['acceleration'][i]):
                             raise ValueError(f'Body joint {i+1} moved during home planning')
                     self.check_playback_ratios(fresh)
-                    self.active['home_x_limits'] = home_x_limits(
-                        (snapshot['body_matrix'], snapshot['arm_bases_in_body']),
-                        self.body_geometry.forward_with_arm_bases(plans[3][-1]))
                     self.active['home_stops'] = plans[3].stops
-                    self.get_logger().info(f"Body home staged: points={len(plans[3])}, "
-                                           f"x_limits_mm={self.active['home_x_limits']}")
+                    self.get_logger().info(f"Body home staged: points={len(plans[3])}")
                     self.engine.check_cancel()
                 first_send = time.monotonic()
                 self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,plans[3][0]),'Body position command')
@@ -759,10 +755,8 @@ class Bridge(Node):
                         if obj==3 and 'body_next_index' in active:
                             done=done and active['body_next_index']>=len(points)
                         if obj==3:
-                            if 'home_x_limits' in active:
-                                check_home_x((raw['body_matrix'], raw['arm_bases_in_body']),
-                                             active['home_x_limits'], self.c.body_position_tolerance_mm,
-                                             'feedback')
+                            if 'home_stops' in active:
+                                check_home_fk(raw['body_matrix'], raw['arm_bases_in_body'])
                                 self.check_home_stage(active, raw)
                             position_error,orientation_error=pose_error(raw['body_matrix'],active['body_goal_matrix'])
                             active['body_pose_error']={'position_mm':position_error,'orientation_deg':orientation_error}

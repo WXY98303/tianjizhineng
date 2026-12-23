@@ -4,7 +4,7 @@
 %% 当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用photoN_A3.yaml；专用参数统一使用a3_*，拨动使用a3_high_side，外夹使用a3_pick_tip_only。
 
 flowchart TD
-    HOME_GUARD["全零目标：先检查整条 50 Hz 分段轨迹<br/>J4 → J3 各至初值 2/3，再 J4 → J3 各至初值 1/3<br/>逐段到位保持 0.5 秒，最后六轴同步归零，J2 此时才动<br/>逐点检查 BD_J6 和双臂基座 X 保持在各自起终点之间<br/>运行反馈超出容差则急停，规划失败不直发终点"]
+    HOME_GUARD["全零目标：先检查整条 50 Hz 分段轨迹<br/>J4 → J3 各至初值 2/3，再 J4 → J3 各至初值 1/3<br/>逐段到位保持 0.5 秒，最后六轴同步归零，J2 此时才动<br/>回零不限制 X 在起终点之间<br/>保留关节限位、速度、加速度和到位检查，规划失败不直发终点"]
     HOME_GUARD -.-> HAND_BODY
     HOME_GUARD -.-> FINAL_BODY
     HOME_GUARD -.-> ALIGN_FACE
