@@ -35,8 +35,7 @@ def test_special_a1_x_and_y_use_position2_even_when_position1_x_outside(monkeypa
     scene,_,reports=route(monkeypatch,(.1,.15,.6),(.7,.3,.5),40.,90.,second)
     assert scene.grasp_flow=='A1' and scene.outside_elbow_grasp
     assert any(event=='outside_y_a1_routed' for event,_ in reports)
-    # Range selection changes, but A1 torso X translation still uses position1.X.
-    assert scene.body_shift_m==pytest.approx(-.20)
+    assert scene.body_target_x_m==pytest.approx(-.05)
 
 
 def test_position2_x_outside_prevents_special_a1_even_when_position1_qualifies(monkeypatch):

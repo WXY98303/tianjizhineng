@@ -141,11 +141,8 @@ flowchart TD
         FIRST_TURN{"第一件 Y 在 -0.10～0.10 m 内？<br/>外边界由 body_j6_y_min_m / max_m 配置"}
         SECOND_TURN{"第二件是否需要小角度转腰？<br/>左臂：-0.05≤Y≤0.10 m<br/>右臂：-0.10≤Y＜0.05 m<br/>±0.10 m 外边界可配置"}
         BODY_J6["读取新鲜躯干六轴关节反馈<br/>保持 J1～J5，只改 J6 绝对目标<br/>左臂 -0.5 rad；右臂 +0.5 rad<br/>幅值：body_j6_small_turn_rad；等待完成"]
-        BODY_X_RULE{"A1按原始position1.X，A2/A3按position2.X<br/>仅Y越界高倾角分支使用独立a3_body_x_*阈值<br/>73～84cm含边界前移10cm，超过84cm前移25cm<br/>其他分支沿用body_x_*参数<br/>分界参数 body_x_backward_threshold_m<br/>body_x_mid_forward_threshold_m / body_x_forward_threshold_m<br/>各直线运动均等待完成后，再判断 Z"}
-        BODY_BACK["X≤0.53 m：沿 body_base X 后移 0.20 m<br/>距离参数 body_x_backward_m"]
-        BODY_STILL["0.53＜X＜0.70 m：不平移 X"]
-        BODY_MID["普通：0.70≤X＜0.82 m；越界高倾角：0.70≤X≤0.84 m<br/>沿 body_base X 前移 0.10 m<br/>距离参数 body_x_mid_forward_m"]
-        BODY_FORWARD["普通：X≥0.82 m；越界高倾角：X>0.84 m<br/>沿 body_base X 前移 0.25 m<br/>距离参数 body_x_forward_m<br/>当前 launch 前移分界为 0.82 m"]
+        BODY_X_RULE{"A1/A2/A3：躯干目标 X = 原始 position2.x − body_x_distance_m（默认 0.75 m）<br/>读取新鲜反馈，目标与当前 X 相差超过 0.1 mm？"}
+        BODY_X_MOVE["保持 Y、Z 和姿态，沿 body_base X 直线到目标并等待完成"]
         BODY_Z_GATE{"有效 position2.Z≤0.50 m<br/>且 body_z_lower_m＞0？"}
         BODY_Z["读取最新 body_base 躯干位姿<br/>沿世界 Z 直线下降 body_z_lower_m<br/>默认 0.00 m，即关闭；等待完成"]
         MOTION_FLOW{"当前记录的 flow？"}
@@ -162,10 +159,10 @@ flowchart TD
         SECOND_TURN -- "需要" --> BODY_J6
         SECOND_TURN -- "不需要：保持 J6" --> BODY_X_RULE
         BODY_J6 --> BODY_X_RULE
-        BODY_X_RULE -- "后移区间" --> BODY_BACK --> BODY_Z_GATE
-        BODY_X_RULE -- "无位移区间" --> BODY_STILL --> BODY_Z_GATE
-        BODY_X_RULE -- "中间前移区间" --> BODY_MID --> BODY_Z_GATE
-        BODY_X_RULE -- "大幅前移区间" --> BODY_FORWARD --> BODY_Z_GATE
+        BODY_X_RULE -- "是" --> BODY_X_MOVE --> BODY_Z_GATE
+        BODY_X_RULE -- "否" --> BODY_Z_GATE
+        BODY_X_RULE -- "反馈无效" --> ERROR
+        BODY_X_MOVE -- "拒绝或失败" --> ERROR
         BODY_Z_GATE -- "是" --> BODY_Z --> MOTION_FLOW
         BODY_Z_GATE -- "否" --> MOTION_FLOW
     end

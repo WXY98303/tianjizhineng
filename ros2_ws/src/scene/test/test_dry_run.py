@@ -3,6 +3,7 @@ import importlib.util
 import math
 import sys
 import threading
+import time
 from unittest.mock import Mock
 from array import array
 from types import ModuleType, SimpleNamespace
@@ -328,7 +329,7 @@ def test_dry_run_uses_body_base_object_targets_without_body_feedback(monkeypatch
     assert reports.pop(0)[0] == 'a2_push_planned'
     assert [state for state, _ in reports] == [
         *(['previewed'] * 8), 'a2_previewed', 'body_shift_previewed', 'body_lower_previewed']
-    assert reports[-2][1]['shift_x_m'] == -.20
+    assert reports[-2][1]['target_x_m'] == pytest.approx(-.55)
     assert reports[-1][1]['shift_z_m'] == -.10
     assert set(reports[0][1]) == {'flange_position', 'flange_orientation', 'flow', 'tilt_deg'}
     assert reports[0][1]['flow'] == 'A2'
@@ -340,7 +341,7 @@ def test_dry_run_uses_body_base_object_targets_without_body_feedback(monkeypatch
     assert logs == []
 
 
-@pytest.mark.parametrize('x,expected_x', [(.53, -.15), (.75, .30)])
+@pytest.mark.parametrize('x,expected_x', [(.53, -.17), (.75, .05)])
 def test_body_movement_preview_uses_configured_distances(monkeypatch, x, expected_x):
     VisionTargets = import_scene_node(monkeypatch)
     reports = []
@@ -353,12 +354,20 @@ def test_body_movement_preview_uses_configured_distances(monkeypatch, x, expecte
             'orientation': {'x': 0, 'y': 0, 'z': 0, 'w': 1},
         }).encode(),
         control_state=None, dry_run=True, targets=[], tool_tip_offset_z_m=.2,
-        body_x_forward_m=.30, body_x_backward_m=.15, body_z_lower_m=.08,
+        body_x_distance_m=.70, body_z_lower_m=.08,
         report=lambda state, **details: reports.append((state, details)),
     )
     VisionTargets.tick(scene)
-    assert reports[-2] == ('body_shift_previewed', {'shift_x_m': expected_x})
+    assert reports[-2] == ('body_shift_previewed', {'target_x_m': pytest.approx(expected_x)})
     assert reports[-1] == ('body_lower_previewed', {'shift_z_m': -.08})
+
+
+def set_body_at_target_x(VisionTargets, scene):
+    scene.body_pose_publisher = SimpleNamespace(get_subscription_count=lambda: 1)
+    scene.send_body_shift = lambda: VisionTargets.send_body_shift(scene)
+    x = json.loads(scene.queue)['position2']['x'] - .75
+    pose = SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x)))
+    scene.body_pose_feedback = (pose, time.monotonic())
 
 
 def test_zero_z_lower_distance_skips_body_motion_for_low_position2(monkeypatch):
@@ -376,6 +385,7 @@ def test_zero_z_lower_distance_skips_body_motion_for_low_position2(monkeypatch):
         body_z_lower_m=0., report=lambda state, **details: None,
         send_next=lambda: sent.append('arm target'),
     )
+    set_body_at_target_x(VisionTargets, scene)
     VisionTargets.tick(scene)
     assert sent == ['arm target']
     assert scene.body_lower_m == 0. and not scene.body_lower_used
@@ -445,6 +455,7 @@ def test_scene_uses_position1_arm_for_both_positions(monkeypatch):
         report=lambda state, **details: reports.append((state, details)),
         send_next=lambda: sent.append(tuple(scene.targets)),
     )
+    set_body_at_target_x(VisionTargets, scene)
     VisionTargets.tick(scene)
     assert [side for side, *_ in sent[0]] == ['left', 'left']
 
@@ -457,7 +468,8 @@ def test_center_target_moves_body_before_arm(monkeypatch, y, side, j6):
     sent, reports = [], []
     payload = json.dumps({
         'label': '无遮挡正面',
-        'position1': {'x': .6, 'y': y, 'z': .6},
+        'position1': {'x': .7548237278, 'y': y, 'z': .6},
+        'position2': {'x': .7511617766810024, 'y': y, 'z': .5},
         'orientation': {'x': 0, 'y': 0, 'z': 0, 'w': 1},
     }).encode()
     scene = SimpleNamespace(
@@ -475,6 +487,8 @@ def test_center_target_moves_body_before_arm(monkeypatch, y, side, j6):
         last_task_id=None,
     )
     scene.send_body_pre_grasp = lambda arm: VisionTargets.send_body_pre_grasp(scene, arm)
+    scene.send_body_shift = lambda: VisionTargets.send_body_shift(scene)
+    scene.body_pose_publisher = scene.body_joint_publisher
     VisionTargets.tick(scene)
     assert len(sent) == 1 and sent[0].position == pytest.approx(
         [.12, .72, -1.34, -.18, .06, j6])
@@ -483,57 +497,65 @@ def test_center_target_moves_body_before_arm(monkeypatch, y, side, j6):
     VisionTargets.on_control_status(scene, SimpleNamespace(
         data=json.dumps({'state': 'completed', 'task_id': 'body-1'})))
     assert scene.state == 'next' and not scene.body_pre_grasp_pending
+    pose = SimpleNamespace(header=SimpleNamespace(frame_id='body_base'), pose=SimpleNamespace(
+        position=SimpleNamespace(x=.05001498867, y=0., z=.65135),
+        orientation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
+    VisionTargets.on_body_pose(scene, pose)
+    scene.next_at = 0.
+    VisionTargets.tick(scene)
+    assert len(sent) == 2 and sent[-1].pose.position.x == pytest.approx(.0011617766810024)
+    assert scene.body_shift_m == pytest.approx(-.048853211989)
+    VisionTargets.on_control_status(scene, SimpleNamespace(
+        data=json.dumps({'state': 'completed', 'task_id': 'body-2'})))
     scene.next_at = 0.
     VisionTargets.tick(scene)
     assert sent[-1] == 'arm target'
 
 
-@pytest.mark.parametrize('x,y,shift,turn', [
-    (.50, .08, -.20, True), (.5001, .0801, 0., False),
-    (.80, -.08, .25, True), (.7999, -.0801, .10, False),
+@pytest.mark.parametrize('x,y,turn', [
+    (.50, .08, True), (.5001, .0801, False),
+    (.80, -.08, True), (.7999, -.0801, False),
 ])
-def test_configured_x_and_first_y_boundaries(monkeypatch, x, y, shift, turn):
+def test_configured_x_and_first_y_boundaries(monkeypatch, x, y, turn):
     VisionTargets = import_scene_node(monkeypatch)
     reports = []
     payload = json.dumps({
         'label': '无遮挡正面',
-        'position1': {'x': x, 'y': y, 'z': .6},
+        'position2': {'x': x, 'y': y, 'z': .5},
+        'position1': {'x': .6, 'y': y, 'z': .6},
         'orientation': {'x': 0, 'y': 0, 'z': 0, 'w': 1},
     }).encode()
     scene = SimpleNamespace(
         state='idle', queue_lock=threading.Lock(), queue=payload,
         control_state=None, dry_run=True, targets=[], tool_tip_offset_z_m=.2,
-        body_x_backward_threshold_m=.50, body_x_forward_threshold_m=.80,
         body_j6_y_min_m=-.08, body_j6_y_max_m=.08,
         report=lambda event, **details: reports.append((event, details)),
     )
     VisionTargets.tick(scene)
-    assert scene.body_shift_m == pytest.approx(shift)
+    assert scene.body_target_x_m == pytest.approx(x - .75)
     assert any(event == 'body_pre_grasp_previewed' for event, _ in reports) == turn
 
 
-@pytest.mark.parametrize('x,y,shift', [
-    (.6999, .20, 0.), (.70, -.15, .10), (.70, 0., .10),
-    (.70, .15, .10), (.8399, -.20, .10), (.8399, 0., .10),
-    (.84, 0., .25),
+@pytest.mark.parametrize('x,y', [
+    (.6999, .20), (.70, -.15), (.70, 0.),
+    (.70, .15), (.8399, -.20), (.8399, 0.),
+    (.84, 0.),
 ])
-def test_mid_x_forward_shift_for_all_y(monkeypatch, x, y, shift):
+def test_relative_x_target_for_all_y(monkeypatch, x, y):
     VisionTargets = import_scene_node(monkeypatch)
     payload = json.dumps({
         'label': '无遮挡正面',
-        'position1': {'x': x, 'y': y, 'z': .6},
+        'position2': {'x': x, 'y': y, 'z': .5},
+        'position1': {'x': .6, 'y': y, 'z': .6},
         'orientation': {'x': 0, 'y': 0, 'z': 0, 'w': 1},
     }).encode()
     scene = SimpleNamespace(
         state='idle', queue_lock=threading.Lock(), queue=payload,
         control_state=None, dry_run=True, targets=[], tool_tip_offset_z_m=.2,
-        body_x_backward_threshold_m=.53, body_x_forward_threshold_m=.84,
-        body_x_mid_forward_threshold_m=.70,
-        body_x_mid_forward_m=.10,
         report=lambda *args, **kwargs: None,
     )
     VisionTargets.tick(scene)
-    assert scene.body_shift_m == pytest.approx(shift)
+    assert scene.body_target_x_m == pytest.approx(x - .75)
 
 
 @pytest.mark.parametrize('first_arm,y,expected_arm', [
@@ -575,6 +597,7 @@ def test_second_right_outside_center_shifts_x_without_turning_j6(monkeypatch):
     payload = json.dumps({
         'label': '无遮挡正面',
         'position1': {'x': .52, 'y': -.11, 'z': .44},
+        'position2': {'x': .55, 'y': -.11, 'z': .34},
         'orientation': {'x': 0, 'y': 0, 'z': 0, 'w': 1},
     }).encode()
     scene = SimpleNamespace(
@@ -591,7 +614,7 @@ def test_second_right_outside_center_shifts_x_without_turning_j6(monkeypatch):
     )
     VisionTargets.tick(scene)
     assert sent == ['x_shift'] and scene.targets[0][0] == 'right'
-    assert scene.body_shift_m == pytest.approx(-.20)
+    assert scene.body_target_x_m == pytest.approx(-.20)
 
 
 @pytest.mark.parametrize('y,side', [(.100001, 'left'), (-.100001, 'right')])
@@ -613,14 +636,15 @@ def test_body_turn_range_excludes_values_outside_ten_cm(monkeypatch, y, side):
     assert sent == [side]
 
 
-@pytest.mark.parametrize('x,shift', [(.53, -.20), (.530001, 0.), (.70, .10),
-                                    (.749999, .10), (.75, .25), (.85, .25)])
-def test_x_target_shifts_body_before_arm(monkeypatch, x, shift):
+@pytest.mark.parametrize('x', [.53, .530001, .70, .749999, .75, .85, 1.05])
+def test_x_target_shifts_body_before_arm(monkeypatch, x):
+    shift = x - 1.05
     VisionTargets = import_scene_node(monkeypatch)
     sent, reports = [], []
     payload = json.dumps({
         'label': '无遮挡正面',
-        'position1': {'x': x, 'y': .11, 'z': .6},
+        'position1': {'x': .62, 'y': .11, 'z': .6},
+        'position2': {'x': x, 'y': .11, 'z': .5},
         'orientation': {'x': 0, 'y': 0, 'z': 0, 'w': 1},
     }).encode()
     publisher = SimpleNamespace(get_subscription_count=lambda: 1, publish=sent.append)
@@ -654,6 +678,18 @@ def test_x_target_shifts_body_before_arm(monkeypatch, x, shift):
     assert sent[-1] == 'arm target'
 
 
+@pytest.mark.parametrize('age', [None, .6])
+def test_body_x_shift_requires_fresh_feedback(monkeypatch, age):
+    node = import_scene_node(monkeypatch)
+    publisher = Mock()
+    publisher.get_subscription_count.return_value = 1
+    scene = SimpleNamespace(body_target_x_m=0., body_pose_publisher=publisher,
+                            body_pose_feedback=None if age is None else (None, time.monotonic()-age))
+    with pytest.raises(ValueError, match='fresh body pose'):
+        node.send_body_shift(scene)
+    publisher.publish.assert_not_called()
+
+
 def test_low_position2_lowers_body_after_x_shift_before_arm(monkeypatch):
     VisionTargets = import_scene_node(monkeypatch)
     sent, reports = [], []
@@ -682,15 +718,15 @@ def test_low_position2_lowers_body_after_x_shift_before_arm(monkeypatch):
         orientation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
     VisionTargets.on_body_pose(scene, pose)
     VisionTargets.tick(scene)
-    assert sent[0].pose.position.x == pytest.approx(.20)
+    assert sent[0].pose.position.x == pytest.approx(.05)
     assert sent[0].pose.position.z == pytest.approx(.7)
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'x-shift'})))
-    pose.pose.position.x = .20
+    pose.pose.position.x = .05
     VisionTargets.on_body_pose(scene, pose)
     scene.next_at = 0.
     VisionTargets.tick(scene)
-    assert sent[1].pose.position.x == pytest.approx(.20)
+    assert sent[1].pose.position.x == pytest.approx(.05)
     assert sent[1].pose.position.z == pytest.approx(.6)
     assert scene.body_lower_pending and scene.body_lower_used
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
@@ -2433,6 +2469,7 @@ def test_second_target_follows_first_arm_and_y_only_selects_extra_turn(
     scene.mqtt.publish.return_value.rc = 0
     scene.place_photo_request_topic = 'waitingforphoto'
     scene.grasp_photo_ready = True
+    set_body_at_target_x(VisionTargets, scene)
     VisionTargets.tick(scene)
     if action == 'skip':
         assert scene.state == 'awaiting_second_target' and scene.targets == [] and not sent and scene.grasp_photo_ready
@@ -2479,6 +2516,7 @@ def test_after_back_handover_original_arm_grasps_with_boundary_turn(
     scene.mqtt.publish.return_value.rc = 0
     scene.place_photo_request_topic = 'waitingforphoto'
     scene.grasp_photo_ready = True
+    set_body_at_target_x(VisionTargets, scene)
     VisionTargets.tick(scene)
     if action == 'skip':
         assert scene.state == 'awaiting_second_target' and scene.targets == [] and not sent and scene.grasp_photo_ready

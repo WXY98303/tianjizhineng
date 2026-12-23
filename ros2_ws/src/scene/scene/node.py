@@ -85,14 +85,6 @@ class VisionTargets(Node):
         self.declare_parameter('a2_push_distance_m', 0.08)
         self.declare_parameter('a2_push_opening_m', 0.0)
         self.declare_parameter('a2_body_j6_turn_rad', .5)
-        self.declare_parameter('body_x_forward_m', .25)
-        self.declare_parameter('body_x_mid_forward_m', .10)
-        self.declare_parameter('body_x_backward_m', .20)
-        self.declare_parameter('body_x_backward_threshold_m', .53)
-        self.declare_parameter('body_x_forward_threshold_m', .75)
-        self.declare_parameter('body_x_mid_forward_threshold_m', .70)
-        self.declare_parameter('a3_body_x_mid_threshold_m', .70)
-        self.declare_parameter('a3_body_x_forward_threshold_m', .84)
         self.declare_parameter('body_z_lower_m', .00)
         self.declare_parameter('body_j6_small_turn_rad', .5)
         self.declare_parameter('body_j6_y_min_m', -.10)
@@ -164,14 +156,6 @@ class VisionTargets(Node):
         if (not math.isfinite(self.outside_grasp_tilt_threshold_deg) or
                 not 0. < self.outside_grasp_tilt_threshold_deg <= 90.):
             raise ValueError('outside_grasp_tilt_threshold_deg must be in (0,90]')
-        self.body_x_forward_m = float(self.get_parameter('body_x_forward_m').value)
-        self.body_x_mid_forward_m = float(self.get_parameter('body_x_mid_forward_m').value)
-        self.body_x_backward_m = float(self.get_parameter('body_x_backward_m').value)
-        self.body_x_backward_threshold_m = float(self.get_parameter('body_x_backward_threshold_m').value)
-        self.body_x_forward_threshold_m = float(self.get_parameter('body_x_forward_threshold_m').value)
-        self.body_x_mid_forward_threshold_m = float(self.get_parameter('body_x_mid_forward_threshold_m').value)
-        self.a3_body_x_mid_threshold_m = float(self.get_parameter('a3_body_x_mid_threshold_m').value)
-        self.a3_body_x_forward_threshold_m = float(self.get_parameter('a3_body_x_forward_threshold_m').value)
         self.body_z_lower_m = float(self.get_parameter('body_z_lower_m').value)
         self.body_j6_small_turn_rad = float(self.get_parameter('body_j6_small_turn_rad').value)
         self.body_j6_y_min_m = float(self.get_parameter('body_j6_y_min_m').value)
@@ -223,26 +207,13 @@ class VisionTargets(Node):
                 or not math.isfinite(self.status_publish_rate_hz) or self.status_publish_rate_hz <= 0
                 or not -1. <= self.tool_tip_offset_z_m <= 1.):
             raise ValueError('Invalid MQTT, interval, status rate, tool offset, or arm feedback parameters')
-        if any(not math.isfinite(value) or value < 0 for value in
-               (self.body_x_forward_m, self.body_x_mid_forward_m,
-                self.body_x_backward_m, self.body_z_lower_m)):
-            raise ValueError('Body X/Z movement distances must be finite and nonnegative')
+        if not math.isfinite(self.body_z_lower_m) or self.body_z_lower_m < 0:
+            raise ValueError('Body Z lowering must be finite and nonnegative')
         if not math.isfinite(self.body_j6_small_turn_rad) or self.body_j6_small_turn_rad <= 0:
             raise ValueError('Body J6 turn angles must be finite and positive')
-        if (not all(math.isfinite(value) for value in
-                    (self.body_x_backward_threshold_m, self.body_x_forward_threshold_m,
-                     self.body_x_mid_forward_threshold_m,
-                     self.body_j6_y_min_m, self.body_j6_y_max_m)) or
-                not (self.body_x_backward_threshold_m < self.body_x_mid_forward_threshold_m
-                     < self.body_x_forward_threshold_m) or
-                self.body_j6_y_min_m > -.05 or self.body_j6_y_max_m < .05):
-            raise ValueError('Invalid body X thresholds or J6 Y range')
-
-        if (not all(math.isfinite(v) for v in (self.a3_body_x_mid_threshold_m,
-                                                self.a3_body_x_forward_threshold_m)) or
-                not self.body_x_backward_threshold_m < self.a3_body_x_mid_threshold_m
-                    < self.a3_body_x_forward_threshold_m):
-            raise ValueError('Invalid outside A2 body X thresholds')
+        if (not all(math.isfinite(v) for v in (self.body_j6_y_min_m, self.body_j6_y_max_m))
+                or self.body_j6_y_min_m > -.05 or self.body_j6_y_max_m < .05):
+            raise ValueError('Invalid body J6 Y range')
 
         self.arm_poses = {}
         self.arm_joints = None
@@ -274,6 +245,7 @@ class VisionTargets(Node):
         self.body_pre_grasp_used = False
         self.body_shift_pending = False
         self.body_shift_used = False
+        self.body_target_x_m = None
         self.body_shift_m = 0.
         self.body_lower_pending = False
         self.body_lower_used = False
@@ -2924,7 +2896,7 @@ class VisionTargets(Node):
                         self.report('rejected', reason=str(exc))
                 else:
                     try:
-                        if self.body_shift_m:
+                        if getattr(self, 'body_target_x_m', None) is not None:
                             self.send_body_shift()
                         elif getattr(self, 'body_lower_m', 0.):
                             self.send_body_lower()
@@ -3203,21 +3175,10 @@ class VisionTargets(Node):
             self.body_shift_used = False
             self.body_lower_pending = False
             self.body_lower_used = False
-            x = parsed[1 if flow in ('A2', 'A3') else 0][0][0]
-            self.body_shift_m = (-getattr(self, 'body_x_backward_m', .20)
-                                 if x <= getattr(self, 'body_x_backward_threshold_m', .53) else
-                                 getattr(self, 'body_x_forward_m', .25)
-                                 if x >= getattr(self, 'body_x_forward_threshold_m', .75) else
-                                 getattr(self, 'body_x_mid_forward_m', .10)
-                                 if x >= getattr(self, 'body_x_mid_forward_threshold_m', .70)
-                                 else 0.)
-            if is_a3:
-                self.body_shift_m = (-getattr(self, 'body_x_backward_m', .20)
-                    if x <= getattr(self, 'body_x_backward_threshold_m', .53) else
-                    getattr(self, 'body_x_forward_m', .25)
-                    if x > getattr(self, 'a3_body_x_forward_threshold_m', .84) else
-                    getattr(self, 'body_x_mid_forward_m', .10)
-                    if x >= getattr(self, 'a3_body_x_mid_threshold_m', .70) else 0.)
+            self.body_shift_m = 0.
+            self.body_target_x_m = None
+            if range_position is not None:
+                self.body_target_x_m = range_position[0] - getattr(self, 'body_x_distance_m', .75)
             self.body_lower_m = (-getattr(self, 'body_z_lower_m', .00) if len(parsed) > 1 and
                                  parsed[1][0] != (0., 0., 0.) and
                                  parsed[1][0][2] <= .50 else 0.)
@@ -3326,8 +3287,8 @@ class VisionTargets(Node):
                         getattr(self, 'a3_opening_m', 0.) if is_a3 else getattr(self, 'a2_push_opening_m', 0.),
                         getattr(self, 'a3_reset_opening_m', 0.) if is_a3 else getattr(self, 'a2_reset_opening_m', 0.)],
                                 rephoto=True)
-                if self.body_shift_m:
-                    self.report('body_shift_previewed', shift_x_m=self.body_shift_m)
+                if getattr(self, 'body_target_x_m', None) is not None:
+                    self.report('body_shift_previewed', target_x_m=self.body_target_x_m)
                 if self.body_lower_m:
                     self.report('body_lower_previewed', shift_z_m=self.body_lower_m)
                 self.targets.clear()
@@ -3343,7 +3304,7 @@ class VisionTargets(Node):
                   getattr(self, 'body_j6_y_min_m', -.10) <= selection_y <=
                   getattr(self, 'body_j6_y_max_m', .10)):
                 self.send_body_pre_grasp(routed[0][0])
-            elif self.body_shift_m:
+            elif getattr(self, 'body_target_x_m', None) is not None:
                 self.send_body_shift()
             elif self.body_lower_m:
                 self.send_body_lower()
@@ -3418,21 +3379,33 @@ class VisionTargets(Node):
         if feedback is None or time.monotonic() - feedback[1] > .5:
             raise ValueError('No fresh body pose feedback for X shift')
         current = feedback[0]
+        self.body_shift_m = self.body_target_x_m - current.pose.position.x
+        if not math.isfinite(self.body_shift_m):
+            raise ValueError('Invalid body X shift')
+        if abs(self.body_shift_m) <= .0001:  # Body IK position tolerance is 0.1 mm.
+            self.body_target_x_m = None
+            if getattr(self, 'body_lower_m', 0.):
+                self.send_body_lower()
+            else:
+                self.send_next()
+            return
         target = PoseStamped()
         target.header.stamp = self.get_clock().now().to_msg()
         target.header.frame_id = 'body_base'
-        target.pose.position.x = current.pose.position.x + self.body_shift_m
+        target.pose.position.x = self.body_target_x_m
         target.pose.position.y = current.pose.position.y
         target.pose.position.z = current.pose.position.z
         target.pose.orientation = current.pose.orientation
         self.waiting_task_id = None
         self.saw_motion = False
         self.sent_at = time.monotonic()
+        self.body_target_x_m = None
         self.body_shift_pending = True
         self.body_shift_used = True
         self.state = 'waiting'
         self.body_pose_publisher.publish(target)
         self.report('body_shift_sent', shift_x_m=self.body_shift_m,
+                    current_x_m=current.pose.position.x, distance_m=getattr(self, 'body_x_distance_m', .75),
                     position_m=[target.pose.position.x, target.pose.position.y,
                                 target.pose.position.z])
 

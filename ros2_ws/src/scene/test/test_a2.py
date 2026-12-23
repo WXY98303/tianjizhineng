@@ -102,7 +102,12 @@ def make_scene(monkeypatch, side, second=False):
         setattr(scene, method, lambda *args, _method=method, **kwargs:
                 getattr(VisionTargets, _method)(scene, *args, **kwargs))
     # Most adjustment tests start after mocked torso preparation.
-    scene.send_body_pre_grasp = lambda side: scene.send_next()
+    def torso_ready():
+        scene.body_target_x_m = None
+        scene.send_next()
+
+    scene.send_body_shift = torso_ready
+    scene.send_body_pre_grasp = lambda side: torso_ready()
     return VisionTargets, scene, sent, reports
 
 
@@ -389,8 +394,6 @@ def test_vertical_mqtt_is_ignored(monkeypatch):
 @pytest.mark.parametrize('side', ['left', 'right'])
 def test_a2_hover_and_arm_use_position2(monkeypatch, side):
     VisionTargets, scene, sent, reports = make_scene(monkeypatch, side)
-    scene.body_x_mid_forward_threshold_m = .9
-    scene.body_x_forward_threshold_m = 1.
     data = json.loads(payload(side))
     data['position2'] = {'x': .71, 'y': -.12 if side == 'left' else .12, 'z': .37}
     scene.queue = json.dumps(data).encode()
@@ -545,31 +548,25 @@ def test_a2_push_orientation_retry_locks_path(monkeypatch, reject_count):
     assert push.pose.position.x == pytest.approx(approach.pose.position.x)
 
 
-@pytest.mark.parametrize('x1,shift', [(.53,-.20),(.5301,0.),(.6999,0.),(.70,.10),(.8199,.10),(.82,.25),(.90,.25)])
+@pytest.mark.parametrize('x2', [.53, .5301, .6999, .70, .8199, .82, .90])
 @pytest.mark.parametrize('second', [False, True])
-def test_a2_body_shift_uses_a1_position1_rules(monkeypatch, x1, shift, second):
+def test_a2_body_target_uses_position2(monkeypatch, x2, second):
     VisionTargets, scene, sent, reports = make_scene(monkeypatch, 'left', second)
     scene.dry_run = True
-    scene.body_x_forward_threshold_m = .82
     data = json.loads(payload())
-    data['position2']['x'] = .99
-    data['position2']['x'] = x1
+    data['position2']['x'] = x2
     scene.queue = json.dumps(data).encode()
     VisionTargets.tick(scene)
-    assert scene.body_shift_m == pytest.approx(shift)
+    assert scene.body_target_x_m == pytest.approx(x2 - .75)
 
 
 def test_a2_body_shift_uses_shared_a1_parameters(monkeypatch):
     VisionTargets, scene, sent, reports = make_scene(monkeypatch, 'left')
     scene.dry_run = True
-    scene.body_x_backward_threshold_m = .4
-    scene.body_x_mid_forward_threshold_m = .5
-    scene.body_x_forward_threshold_m = .65
-    scene.body_x_mid_forward_m = .08
-    scene.body_x_forward_m = .18
+    scene.body_x_distance_m = .68
     scene.queue = payload()
     VisionTargets.tick(scene)
-    assert scene.body_shift_m == pytest.approx(.08)
+    assert scene.body_target_x_m == pytest.approx(-.08)
 
 
 @pytest.mark.parametrize('tilt', [20.,45.,75.])

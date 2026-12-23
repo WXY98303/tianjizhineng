@@ -67,7 +67,7 @@ control保持同一任务ID/忙状态和原始绝对目标，从新snapshot重�
 
 仅Y越界高倾角正/背面：预备位→目标上方3cm→下降到目标→J7归零→复拍（2026-12-10，尚未部署）
 触发仍为原始position2.X范围内含边界、Y严格越界、标签“无遮挡正面”或“无遮挡背面”、较小倾角α>45°，无方位角条件。保留原A2选臂、第二件Y超限发no等待/背面首件合法目标后交接及躯干准备；范围内普通A2继续原八段拨动，本分支不执行八段拨动。
-仅该越界高倾角分支的躯干X使用原始position2.X：0.70≤X≤0.84m前移0.10m，X>0.84m前移0.25m；两项独立阈值为a3_body_x_mid_threshold_m=0.70、a3_body_x_forward_threshold_m=0.84。距离仍复用body_x_mid_forward_m/body_x_forward_m；X≤原后移阈值（默认0.53m）后移0.20m、其余低于0.70m不前移。普通范围内A2及所有A1仍使用原body_x_*分界（launch大前移为X≥0.82m），不受新阈值影响。
+A3 和 A1、A2 使用相同的躯干 X 目标计算方法。
 躯干准备完成后，按最终操作臂到arm_positions_1216.json的outside_grasp_left_high_inclination或outside_grasp_right_high_inclination，等待completed，每条新目标一次。沿用夹爪0mm到位准备；读取本臂新鲜实际法兰反馈，使用实际姿态和tool_tip_offset_z_m计算工具尖端当前坐标及平移量，正面使用162mm大圆真实高侧H，最终目标T从H水平朝低侧/圆心内移1cm（a3_high_side_inset_m默认0.010m）；背面新增使用80mm小圆筒端面真实高侧H，T=H，不水平内移，直径参数a3_back_diameter_m默认0.080m。背面按用户确认直接将原始position2视为小圆筒端面圆心，原始orientation定义端面平面，不添加65mm高度或其他轴向补偿。两种目标均保持对应真实H.Z。保持实际反馈姿态先直线到T正上方3cm；完成后相同XY及首段锁定姿态直线下降3cm到T。不再水平外退1cm，也不再使用圆心Z+2cm/5cm；不搜索/旋转工具姿态。H的XYZ均由原始MQTT position2和orientation计算：令朝上法线n=R(q)×Z（若nz<0则翻转），h=sqrt(nx²+ny²)、r=直径/2（正面默认0.081m，背面小圆筒默认0.040m），H=(position2.x−r×nz×nx/h,position2.y−r×nz×ny/h,position2.z+r×h)。水平工件无唯一高侧则拒绝，竖直平面最高点可计算。
 两段直线均成功后读取新鲜实际七轴反馈，前六轴保持反馈值，仅J7设0rad；通过受限String话题/gento_control/{left|right}/target_joints_elbow发送全七轴目标。J7整个插值轨迹含起点也必须通过肘部/尖端检查；只有J7完成后才操作臂pre→夹爪0mm到位→躯干直线body_photo→向waitingforphoto发送grasp复拍。无附着、无计数，保留首/第二件等待及其他臂已有工件。
 安全边界使用各自真实边沿H.y（正面大圆、背面小圆筒），不能用正面内移后T.y替代；目标不使用普通A2的a2_push_outside_m或a2_push_distance_m。左肘Y<H_y−0.03m、尖端Y≤H_y+0.02m；右肘Y>H_y+0.03m、尖端Y≥H_y−0.02m。两段直线均走target_pose_elbow，逆解筛选及全轨迹检查；J7走target_joints_elbow、全轨迹检查后才上传。两者携带原始position2_y_m、实际tool_tip_offset_z_m和y_constraint={mode:a3_high_side,high_side_y_m:H_y}，不回退普通无约束话题。预备位、pre、躯干/交接沿用原关节/躯干控制。
@@ -82,7 +82,7 @@ control保持同一任务ID/忙状态和原始绝对目标，从新snapshot重�
 工件范围改用position2（已部署到tianji，2026-12-09）
 workpieceRange.yaml仅检查原始MQTT position2.x和position2.y，边界包含；不再检查position1来决定范围内/越界。position2缺失或全零占位时，启用范围配置的抓取消息拒绝执行，不回退到position1。
 范围内A1/A2、越界no以及特殊“仅Y越界且X范围内”的A1例外均使用position2做范围判断；例外的正/负Y及方位角区间对应position2.Y。较小倾角与原始+Z投影角计算不变。
-本次只改变范围分类：A1首次选臂及第二件Y范围判断仍使用position1.Y，A2首次选臂及第二件Y范围判断仍使用position2.Y；A1躯干X平移仍用position1.X，A2仍用position2.X。
+本次只改变范围分类：A1首次选臂及第二件Y范围判断仍使用position1.Y，A2首次选臂及第二件Y范围判断仍使用position2.Y；三种流程的躯干 X 平移统一使用 position2.X。
 特殊A1仍按最终操作臂选择outside_grasp_left/right预备位，并使用原始position2.y计算肘部3cm与尖端position2.y边界；预备位、完整附着变换及候选评分逻辑不变。本次已于2026-12-09部署到tianji，未启动机器人、未实机验证。
 
 
@@ -182,9 +182,9 @@ MQTT 视觉目标是 `body_base` 下的工件位姿；工件原点作为夹具�
 - α≤75°：忽略本条，保持第一/第二件等待阶段和已有持件记录，向waitingforphoto发送非retained纯文本no，不请求新照片，不选臂、不转腰、不抓取、不收尾。
 范围内继续按 grasp_tilt_threshold_deg（默认25°）分流：α<阈值 A1，α≥阈值普通 A2；普通A2改为0 mm闭合高侧向低侧水平拨动，结束退出并复拍。“竖直”和其他非正常标签仍忽略。所有分支保留拍照门控、有效位姿校验、工具偏移补偿及控制完成等待。
 
-以下为 A1 正常抓取规则。第一次按 `position1.Y≥0` 选左臂，否则选右臂；`position2` 沿用同一手臂。第一次抓取前在 -0.10 m≤Y≤0.10 m 时，直接读取最新躯干关节反馈，仅改 J6 的绝对目标：左臂 -0.5 rad、右臂 +0.5 rad；其余五轴保持反馈角。小角度幅值由 `body_j6_small_turn_rad` 配置（默认 0.5 rad），第二次若需大角度转 J6，则跳过第二件抓取并进入收尾。每次抓取按 position1.X 判断躯干 X 前移 0.25 m／后移 0.20 m；有效 position2.z≤0.50 m 且 Z 下降参数大于 0 时，在转腰和 X 平移后，沿 body_base Z 下降配置距离，等待完成才送手臂到 position1；默认不下降。第二次右臂抓取且 Y≥0.05 m，或左臂抓取且 Y<-0.05 m 时，发布 `second_target_skipped`，跳过第二件抓取并直接进入收尾；背面首件先交接；超范围时接收臂退回后双臂同步回 pre，跳过躯干 body_photo，再进入收尾。其余小角度分支直接转腰。第二次选臂由第一次抓取臂决定：正面第一次抓取后换另一臂，背面第一次抓取后先把第一件交给另一臂，第二次仍由原抓取臂抓。第二条标签正面或背面均按相同 Y 范围判断，范围内抓取，不再按标签重复交接；其他标签在入队前忽略。每次抓取退回 position1 后，按最新躯干反馈将 J4 增加 0.25 rad，随后回 pre。第一次必须恢复 body_photo，第二次仅在本次转过 J6 或移动过躯干 X/Z 时恢复。两件抓取结束后躯干六轴回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），夹爪保持当前开度，收到完成反馈才请求导航。跳过第二件仍持件时也使用编号 16。超范围跳过第二件时，收尾完成发布 `post_grasp_skipped_completed`、`completed_grasps=1`；两件均抓取后发布 `post_grasp_completed`。完整分支见 [抓取流程 2.0](../../../抓取流程2.0.txt)。自动抓取的 body_photo 恢复与手动 `/scene/arm_position data:2` 均把配置的 `body_photo` 位姿发到 `/gento_control/body/target_pose`，执行直线轨迹。
+以下为 A1 正常抓取规则。第一次按 `position1.Y≥0` 选左臂，否则选右臂；`position2` 沿用同一手臂。第一次抓取前在 -0.10 m≤Y≤0.10 m 时，直接读取最新躯干关节反馈，仅改 J6 的绝对目标：左臂 -0.5 rad、右臂 +0.5 rad；其余五轴保持反馈角。小角度幅值由 `body_j6_small_turn_rad` 配置（默认 0.5 rad），第二次若需大角度转 J6，则跳过第二件抓取并进入收尾。每次抓取按 position2.X 确定躯干 X 目标；有效 position2.z≤0.50 m 且 Z 下降参数大于 0 时，在转腰和 X 平移后，沿 body_base Z 下降配置距离，等待完成才送手臂到 position1；默认不下降。第二次右臂抓取且 Y≥0.05 m，或左臂抓取且 Y<-0.05 m 时，发布 `second_target_skipped`，跳过第二件抓取并直接进入收尾；背面首件先交接；超范围时接收臂退回后双臂同步回 pre，跳过躯干 body_photo，再进入收尾。其余小角度分支直接转腰。第二次选臂由第一次抓取臂决定：正面第一次抓取后换另一臂，背面第一次抓取后先把第一件交给另一臂，第二次仍由原抓取臂抓。第二条标签正面或背面均按相同 Y 范围判断，范围内抓取，不再按标签重复交接；其他标签在入队前忽略。每次抓取退回 position1 后，按最新躯干反馈将 J4 增加 0.25 rad，随后回 pre。第一次必须恢复 body_photo，第二次仅在本次转过 J6 或移动过躯干 X/Z 时恢复。两件抓取结束后躯干六轴回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），夹爪保持当前开度，收到完成反馈才请求导航。跳过第二件仍持件时也使用编号 16。超范围跳过第二件时，收尾完成发布 `post_grasp_skipped_completed`、`completed_grasps=1`；两件均抓取后发布 `post_grasp_completed`。完整分支见 [抓取流程 2.0](../../../抓取流程2.0.txt)。自动抓取的 body_photo 恢复与手动 `/scene/arm_position data:2` 均把配置的 `body_photo` 位姿发到 `/gento_control/body/target_pose`，执行直线轨迹。
 
-上述三个躯干平移距离可分别通过 `body_x_forward_m`、`body_x_backward_m`、`body_z_lower_m` 配置，默认值为 0.25、0.20、0.00 m；Z 下降默认关闭。距离参数为非负数，设置为 0 可关闭对应平移。通过整机 `dual_arm.launch.py` 启动时也使用这三个同名参数，其默认值来自 `scene.launch.py`。 X 分界由 `body_x_backward_threshold_m=0.53` 和 `body_x_forward_threshold_m=0.84` 配置；首次抓取的 J6 Y 区间由 `body_j6_y_min_m=-0.10`、`body_j6_y_max_m=0.10` 配置，端点均包含。中间区间 `body_x_mid_forward_threshold_m=0.70`≤X<前移分界时（任意 Y），躯干 X 前移 `body_x_mid_forward_m=0.10`；两个中间区间参数均在 scene launch 中可配置。第二次小角度转腰沿用这组 Y 外边界，内部 ±0.05 m 分界保持不变。
+A1、A2、A3 共用所选拍照位 photo1_A1.yaml 或 photo2_A1.yaml 的 body_x_distance_m（默认 0.75 m）。先按原有 Y 规则决定是否转 J6，需要时等转腰完成。躯干末端目标 X = 原始 MQTT position2.x − body_x_distance_m。读取 0.5 秒内的 body_base 躯干反馈，保持 Y、Z 和姿态，沿 X 直线到目标。差值在 0.1 mm 内跳过平移，缺少新鲜反馈或控制拒绝时停止。转腰区间由 body_j6_y_min_m 和 body_j6_y_max_m 配置。
 抓取前还按 `position1` 的 X 值调整腰部末端：X ≤ 0.53 m 时沿 `body_base` 的 X 轴移动 -0.20 m，X ≥ 0.75 m 时移动 +0.25 m，其余不移动。平移以新鲜的 `/gento_feedback/body/tcp_pose` 位姿为起点，保持 Y、Z 和姿态不变；如果 Y 也触发上述 J6 预备动作，则先完成 J6，再读取腰部末端位姿并平移，完成后才发送手臂目标。缺少新鲜反馈或平移被控制器拒绝时停止抓取。
 
 位置单位为米，姿态为 `body_base` 下的 `xyzw` 单位四元数，两个目标共用姿态。
@@ -348,7 +348,7 @@ PTP仅约束目标，不保证中间路径直线、同高或姿态恒定；所�
 八目标完成后：操作臂pre→夹爪0mm到位→躯干直线body_photo→waitingforphoto发送grasp复拍。
 不附着、不计数，不增加J4，保留另一臂工件和首/第二件等待阶段。
 准备：仅当position2.Y在body_j6_y_min/max范围内（默认±0.10m，含边界），J6左−0.5/右+0.5rad；其他五轴保持反馈。
-躯干X按原始position2.X，复用body_x_*：X≤0.53m后移0.20m，0.70≤X<0.82m前移0.10m，X≥0.82m前移0.25m，其余不平移。
+躯干 X 目标为原始 position2.X 减去 body_x_distance_m。
 
 逆解拒绝与异常
 A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操作臂pre→躯干直线body_photo；不增加J4，恢复完成向waitingforphoto发送非retained纯文本no并开放MQTT收件门控，继续等待合法目标，保留持件和计数。

@@ -20,18 +20,8 @@ scene_vision_targets:
     handover_y_offset_m: 0.065
     # 左接收臂交接接近Y偏移绝对值，m。
     left_handover_y_offset_m: 0.063
-    # A1/A2/A3共用：大前移距离，m。
-    body_x_forward_m: 0.25
-    # A1/A2/A3共用：中前移距离，m。
-    body_x_mid_forward_m: 0.1
-    # A1/A2/A3共用：后移距离，m。
-    body_x_backward_m: 0.2
-    # 共用：X≤此值后移；A1看position1.X，A2/A3看position2.X，m。
-    body_x_backward_threshold_m: 0.53
-    # A1/普通A2：X≥此值大前移，m。
-    body_x_forward_threshold_m: 0.86
-    # A1/普通A2：此值≤X<大前移阈值时中前移，m。
-    body_x_mid_forward_threshold_m: 0.7
+    # A1/A2/A3：原始 position2.X 减躯干末端目标 X，单位 m。
+    body_x_distance_m: 0.75
     # 共用：position2.Z≤0.50m时躯干下降量，0关闭，m。
     body_z_lower_m: 0.0
     # A1小角度转腰绝对幅值，左负/右正，rad。

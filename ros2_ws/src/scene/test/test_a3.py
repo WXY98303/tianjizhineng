@@ -171,55 +171,51 @@ def test_a3_requires_fresh_feedback_for_each_stage(monkeypatch,stage):
 
 @pytest.mark.parametrize('side',['left','right'])
 @pytest.mark.parametrize('second',[False,True])
-@pytest.mark.parametrize('x,shift',[(.53,-.20),(.699999,0.),(.70,.10),(.82,.10),
-                                  (.84,.10),(.840001,.25),(.90,.25)])
-def test_only_outside_high_inclination_uses_70_to_84_inclusive(monkeypatch,side,second,x,shift):
+@pytest.mark.parametrize('x',[.53,.699999,.70,.82,.84,.840001,.90])
+def test_a3_body_target_uses_position2(monkeypatch,side,second,x):
     node,scene,sent,reports=make_scene(monkeypatch,side,second)
     scene.dry_run=True
     scene.workpiece_range=dict(x_min=.46,x_max=.98,y_min=-.25,y_max=.25)
-    scene.body_x_forward_threshold_m=.82
     data=json.loads(payload(side,tilt=60.))
     data['position2'].update(x=x,y=.3 if side=='left' else -.3)
     data['position1']['x']=.95  # The boundary must use original position2.X.
     scene.queue=json.dumps(data).encode();node.tick(scene)
-    assert scene.a3_grasp and scene.body_shift_m==pytest.approx(shift)
+    assert scene.a3_grasp and scene.body_target_x_m==pytest.approx(x-.75)
     assert not sent
 
 
 @pytest.mark.parametrize('tilt',[0.,60.])
-def test_inside_a1_a2_keep_original_82cm_forward_boundary(monkeypatch,tilt):
+def test_inside_a1_a2_use_same_distance(monkeypatch,tilt):
     node,scene,sent,reports=make_scene(monkeypatch,'left')
     scene.dry_run=True
     scene.workpiece_range=dict(x_min=.46,x_max=.98,y_min=-.25,y_max=.25)
-    scene.body_x_forward_threshold_m=.82
     data=json.loads(payload(tilt=tilt))
-    data['position1']['x']=.83;data['position2']['x']=.83
+    data['position1']['x']=.52;data['position2']['x']=.83
     scene.queue=json.dumps(data).encode();node.tick(scene)
-    assert not scene.a3_grasp and scene.body_shift_m==pytest.approx(.25)
+    assert not scene.a3_grasp and scene.body_target_x_m==pytest.approx(.08)
     assert not sent
 
 
-def test_outside_x_boundaries_can_be_configured_without_changing_shared_bounds(monkeypatch):
+def test_outside_uses_configured_distance(monkeypatch):
     node,scene,sent,reports=make_scene(monkeypatch,'right')
     scene.dry_run=True
     scene.workpiece_range=dict(x_min=.46,x_max=.98,y_min=-.25,y_max=.25)
-    scene.body_x_forward_threshold_m=.82
-    scene.a3_body_x_mid_threshold_m=.72
-    scene.a3_body_x_forward_threshold_m=.87
+    scene.body_x_distance_m=.71
+
     data=json.loads(payload('right',tilt=60.));data['position2'].update(x=.85,y=-.3)
     scene.queue=json.dumps(data).encode();node.tick(scene)
-    assert scene.a3_grasp and scene.body_shift_m==pytest.approx(.1)
+    assert scene.a3_grasp and scene.body_target_x_m==pytest.approx(.14)
 
 
-@pytest.mark.parametrize('x,shift',[(.83,.10),(.84,.10),(.840001,.25)])
-def test_outside_back_reuses_high_inclination_body_x_rule(monkeypatch,x,shift):
+@pytest.mark.parametrize('x',[.83,.84,.840001])
+def test_outside_back_reuses_high_inclination_body_x_rule(monkeypatch,x):
     node,scene,sent,reports=make_scene(monkeypatch,'right')
     scene.dry_run=True
     scene.workpiece_range=dict(x_min=.46,x_max=.98,y_min=-.25,y_max=.25)
     data=json.loads(payload('right',label='无遮挡背面',tilt=60.))
     data['position2'].update(x=x,y=-.3)
     scene.queue=json.dumps(data).encode();node.tick(scene)
-    assert scene.a3_grasp and scene.body_shift_m==pytest.approx(shift)
+    assert scene.a3_grasp and scene.body_target_x_m==pytest.approx(x-.75)
     routed=next(d for event,d in reports if event=='outside_y_a3_routed')
     assert routed['label']=='无遮挡背面' and routed['diameter_m']==.080
     assert not sent
