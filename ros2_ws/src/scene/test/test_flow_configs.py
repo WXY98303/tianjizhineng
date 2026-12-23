@@ -35,6 +35,8 @@ def test_flow_files_are_unique_declared_and_not_shadowed_by_launch(profile):
     assert combined['grasp_tilt_threshold_deg']==25.
     assert combined['outside_grasp_tilt_threshold_deg']==40.
     assert combined['body_x_distance_m']==.75
+    assert combined['body_x_max_forward_m']==.25
+    assert combined['body_x_max_backward_m']==.15
     assert combined['body_j6_y_min_m']==-.15
     for name,value in combined.items():
         if name in ACTION_PARAMETERS:validate_action_parameter(name,value)

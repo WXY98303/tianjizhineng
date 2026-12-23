@@ -184,7 +184,7 @@ MQTT 视觉目标是 `body_base` 下的工件位姿；工件原点作为夹具�
 
 以下为 A1 正常抓取规则。第一次按 `position1.Y≥0` 选左臂，否则选右臂；`position2` 沿用同一手臂。第一次抓取前在 -0.10 m≤Y≤0.10 m 时，直接读取最新躯干关节反馈，仅改 J6 的绝对目标：左臂 -0.5 rad、右臂 +0.5 rad；其余五轴保持反馈角。小角度幅值由 `body_j6_small_turn_rad` 配置（默认 0.5 rad），第二次若需大角度转 J6，则跳过第二件抓取并进入收尾。每次抓取按 position2.X 确定躯干 X 目标；有效 position2.z≤0.50 m 且 Z 下降参数大于 0 时，在转腰和 X 平移后，沿 body_base Z 下降配置距离，等待完成才送手臂到 position1；默认不下降。第二次右臂抓取且 Y≥0.05 m，或左臂抓取且 Y<-0.05 m 时，发布 `second_target_skipped`，跳过第二件抓取并直接进入收尾；背面首件先交接；超范围时接收臂退回后双臂同步回 pre，跳过躯干 body_photo，再进入收尾。其余小角度分支直接转腰。第二次选臂由第一次抓取臂决定：正面第一次抓取后换另一臂，背面第一次抓取后先把第一件交给另一臂，第二次仍由原抓取臂抓。第二条标签正面或背面均按相同 Y 范围判断，范围内抓取，不再按标签重复交接；其他标签在入队前忽略。每次抓取退回 position1 后，按最新躯干反馈将 J4 增加 0.25 rad，随后回 pre。第一次必须恢复 body_photo，第二次仅在本次转过 J6 或移动过躯干 X/Z 时恢复。两件抓取结束后躯干六轴回零、双臂同步到 `grasp_success_cat_move_Arms_posture`（编号 16），夹爪保持当前开度，收到完成反馈才请求导航。跳过第二件仍持件时也使用编号 16。超范围跳过第二件时，收尾完成发布 `post_grasp_skipped_completed`、`completed_grasps=1`；两件均抓取后发布 `post_grasp_completed`。完整分支见 [抓取流程 2.0](../../../抓取流程2.0.txt)。自动抓取的 body_photo 恢复与手动 `/scene/arm_position data:2` 均把配置的 `body_photo` 位姿发到 `/gento_control/body/target_pose`，执行直线轨迹。
 
-A1、A2、A3 共用所选拍照位 photo1_A1.yaml 或 photo2_A1.yaml 的 body_x_distance_m（默认 0.75 m）。先按原有 Y 规则决定是否转 J6，需要时等转腰完成。躯干末端目标 X = 原始 MQTT position2.x − body_x_distance_m。读取 0.5 秒内的 body_base 躯干反馈，保持 Y、Z 和姿态，沿 X 直线到目标。差值在 0.1 mm 内跳过平移，缺少新鲜反馈或控制拒绝时停止。转腰区间由 body_j6_y_min_m 和 body_j6_y_max_m 配置。
+A1、A2、A3 共用所选拍照位 photo1_A1.yaml 或 photo2_A1.yaml 的 body_x_distance_m（默认 0.75 m）。先按原有 Y 规则决定是否转 J6，需要时等转腰完成。读取 0.5 秒内的 body_base 躯干反馈，所需位移 = 原始 MQTT position2.x − body_x_distance_m − 当前躯干末端 X。单次前移最多 body_x_max_forward_m（默认 0.25 m），后移最多 body_x_max_backward_m（默认 0.15 m）。保持 Y、Z 和姿态，沿 X 直线移动，超限时只走到上限，实际间距可偏离 0.75 m。差值在 0.1 mm 内跳过平移，缺少新鲜反馈或控制拒绝时停止。转腰区间由 body_j6_y_min_m 和 body_j6_y_max_m 配置。
 抓取前还按 `position1` 的 X 值调整腰部末端：X ≤ 0.53 m 时沿 `body_base` 的 X 轴移动 -0.20 m，X ≥ 0.75 m 时移动 +0.25 m，其余不移动。平移以新鲜的 `/gento_feedback/body/tcp_pose` 位姿为起点，保持 Y、Z 和姿态不变；如果 Y 也触发上述 J6 预备动作，则先完成 J6，再读取腰部末端位姿并平移，完成后才发送手臂目标。缺少新鲜反馈或平移被控制器拒绝时停止抓取。
 
 位置单位为米，姿态为 `body_base` 下的 `xyzw` 单位四元数，两个目标共用姿态。
@@ -348,7 +348,7 @@ PTP仅约束目标，不保证中间路径直线、同高或姿态恒定；所�
 八目标完成后：操作臂pre→夹爪0mm到位→躯干直线body_photo→waitingforphoto发送grasp复拍。
 不附着、不计数，不增加J4，保留另一臂工件和首/第二件等待阶段。
 准备：仅当position2.Y在body_j6_y_min/max范围内（默认±0.10m，含边界），J6左−0.5/右+0.5rad；其他五轴保持反馈。
-躯干 X 目标为原始 position2.X 减去 body_x_distance_m。
+躯干 X 先按原始 position2.X 减去 body_x_distance_m 求目标，再按前后移上限限制位移。
 
 逆解拒绝与异常
 A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操作臂pre→躯干直线body_photo；不增加J4，恢复完成向waitingforphoto发送非retained纯文本no并开放MQTT收件门控，继续等待合法目标，保留持件和计数。

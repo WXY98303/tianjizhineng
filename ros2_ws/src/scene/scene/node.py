@@ -3379,9 +3379,11 @@ class VisionTargets(Node):
         if feedback is None or time.monotonic() - feedback[1] > .5:
             raise ValueError('No fresh body pose feedback for X shift')
         current = feedback[0]
-        self.body_shift_m = self.body_target_x_m - current.pose.position.x
-        if not math.isfinite(self.body_shift_m):
+        requested = self.body_target_x_m - current.pose.position.x
+        if not math.isfinite(requested):
             raise ValueError('Invalid body X shift')
+        self.body_shift_m = max(-getattr(self, 'body_x_max_backward_m', .15),
+                                min(requested, getattr(self, 'body_x_max_forward_m', .25)))
         if abs(self.body_shift_m) <= .0001:  # Body IK position tolerance is 0.1 mm.
             self.body_target_x_m = None
             if getattr(self, 'body_lower_m', 0.):
@@ -3392,7 +3394,7 @@ class VisionTargets(Node):
         target = PoseStamped()
         target.header.stamp = self.get_clock().now().to_msg()
         target.header.frame_id = 'body_base'
-        target.pose.position.x = self.body_target_x_m
+        target.pose.position.x = current.pose.position.x + self.body_shift_m
         target.pose.position.y = current.pose.position.y
         target.pose.position.z = current.pose.position.z
         target.pose.orientation = current.pose.orientation
@@ -3404,7 +3406,8 @@ class VisionTargets(Node):
         self.body_shift_used = True
         self.state = 'waiting'
         self.body_pose_publisher.publish(target)
-        self.report('body_shift_sent', shift_x_m=self.body_shift_m,
+        self.report('body_shift_sent', requested_shift_x_m=requested, shift_x_m=self.body_shift_m,
+                    limited=self.body_shift_m != requested,
                     current_x_m=current.pose.position.x, distance_m=getattr(self, 'body_x_distance_m', .75),
                     position_m=[target.pose.position.x, target.pose.position.y,
                                 target.pose.position.z])

@@ -22,6 +22,9 @@ scene_vision_targets:
     left_handover_y_offset_m: 0.063
     # A1/A2/A3：原始 position2.X 减躯干末端目标 X，单位 m。
     body_x_distance_m: 0.75
+    # A1/A2/A3：相对转腰后当前位置，单次前移、后移的最大距离，单位 m。
+    body_x_max_forward_m: 0.25
+    body_x_max_backward_m: 0.15
     # 共用：position2.Z≤0.50m时躯干下降量，0关闭，m。
     body_z_lower_m: 0.0
     # A1小角度转腰绝对幅值，左负/右正，rad。

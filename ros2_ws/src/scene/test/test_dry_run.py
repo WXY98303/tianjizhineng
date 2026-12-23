@@ -636,9 +636,14 @@ def test_body_turn_range_excludes_values_outside_ten_cm(monkeypatch, y, side):
     assert sent == [side]
 
 
-@pytest.mark.parametrize('x', [.53, .530001, .70, .749999, .75, .85, 1.05])
-def test_x_target_shifts_body_before_arm(monkeypatch, x):
-    shift = x - 1.05
+@pytest.mark.parametrize('x,current_x,limits,shift', [
+    (.50, .05, None, -.15), (.65, .05, None, -.15), (.70, .05, None, -.10),
+    (.75, .05, None, -.05), (.80, .05, None, 0.), (.85, .05, None, .05),
+    (.90, -.10, None, .25), (.95, -.10, None, .25),
+    (.95, -.10, (.12, .08), .12), (.50, .05, (.12, .08), -.08),
+    (.90, .05, (0., .08), 0.), (.50, .05, (.12, 0.), 0.),
+])
+def test_x_target_shifts_body_before_arm(monkeypatch, x, current_x, limits, shift):
     VisionTargets = import_scene_node(monkeypatch)
     sent, reports = [], []
     payload = json.dumps({
@@ -660,15 +665,19 @@ def test_x_target_shifts_body_before_arm(monkeypatch, x):
         last_task_id=None,
     )
     pose = SimpleNamespace(header=SimpleNamespace(frame_id='body_base'), pose=SimpleNamespace(
-        position=SimpleNamespace(x=.3, y=.02, z=.6),
+        position=SimpleNamespace(x=current_x, y=.02, z=.6),
         orientation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
     VisionTargets.on_body_pose(scene, pose)
     scene.send_body_shift = lambda: VisionTargets.send_body_shift(scene)
+    if limits is not None:
+        scene.body_x_max_forward_m, scene.body_x_max_backward_m = limits
     VisionTargets.tick(scene)
     if not shift:
         assert sent == ['arm target']
         return
-    assert len(sent) == 1 and sent[0].pose.position.x == pytest.approx(.3 + shift)
+    assert len(sent) == 1 and sent[0].pose.position.x == pytest.approx(current_x + shift)
+    assert scene.body_shift_m == pytest.approx(shift)
+    assert reports[-1][1]['requested_shift_x_m'] == pytest.approx(x - .75 - current_x)
     assert sent[0].pose.position.y == .02 and sent[0].pose.position.z == .6
     assert scene.body_shift_pending and scene.state == 'waiting'
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
