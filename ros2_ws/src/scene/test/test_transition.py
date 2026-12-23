@@ -788,3 +788,29 @@ def test_right_owner_turn_recovery(monkeypatch, case):
     step(cls, n, sent, 42)
     step(cls, n, sent, 43)
     assert n.place_step == ('align_helper', 'left')
+
+
+@pytest.mark.parametrize('source', ['left', 'right'])
+@pytest.mark.parametrize('first', [True, False])
+def test_back_handover_only_empty_arm_returns_pre_before_alignment(monkeypatch, source, first):
+    cls, n, sent, _ = mock_scene(monkeypatch, source, 'back')
+    receiver = other(source)
+    n.post_grasp_targets.clear()
+    n.alignment.begin(n, source, first)
+    for task in range(30):
+        step(cls, n, sent, task)
+        if n.place_step == ('handover_retreat', receiver):
+            break
+    assert n.place_step == ('handover_retreat', receiver)
+    for task, kind, side, target in [
+        (31, 'pre', source, n.arm_positions['pre', source]),
+        (33, 'align_owner', receiver, n.alignment.transition[receiver]),
+    ]:
+        count = len(sent)
+        step(cls, n, sent, task)
+        assert n.state == 'next' and len(sent) == count
+        step(cls, n, sent, task + 1)
+        assert n.place_step == (kind, side) and n.state == 'waiting'
+        assert len(sent) == count + 1 and sent[-1][0] == side + '_joints'
+        assert sent[-1][1].position == list(target)
+    assert n.place_actions[-1] == ('dual_pre', 'pre')

@@ -45,12 +45,14 @@ def residual_deg(relative_q, yaw_deg):
     return angle_deg(quaternion_multiply((0., 0., math.sin(half), math.cos(half)), relative_q))
 
 
-def handover_steps(source):
+def handover_steps(source, *, before_alignment=False):
     receiver = other(source)
+    # The receiver goes directly from the retreat pose to its alignment preset.
+    return_step = ('pre', source) if before_alignment else ('dual_pre', 'pre')
     return [('body_joints', 'body_home'), ('handover_source', source),
             ('handover_receiver', receiver), ('handover_approach', receiver),
             ('handover_grasp', receiver), ('handover_release', source),
-            ('handover_retreat', receiver), ('dual_pre', 'pre')]
+            ('handover_retreat', receiver), return_step]
 
 
 class Alignment:
@@ -123,7 +125,7 @@ class Alignment:
         self.waiting_for_support = False
         node.place_mode = 'align_first' if first else 'align_remaining'
         node.place_active = True
-        node.place_actions = handover_steps(source) if back else [('body_joints', 'body_home')]
+        node.place_actions = handover_steps(source, before_alignment=True) if back else [('body_joints', 'body_home')]
         if first:
             node.place_actions.insert(0, ('grasp_home_lift', 'body'))
         node.place_actions.append(('align_owner', self.owner))
