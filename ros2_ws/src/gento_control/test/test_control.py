@@ -184,3 +184,36 @@ def test_rotate_tcp_in_body_frame_rejects_invalid_angles():
     identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
     with pytest.raises(ValueError, match='Non-finite'):
         rotate_tcp_in_body_frame(identity, identity, (float('nan'), 0, 0))
+
+
+@pytest.mark.parametrize('timeout,acceleration', [(60., .5), (200., .25)])
+def test_cartesian_retime_budget_rejected_before_submission(timeout, acceleration):
+    from geometry_msgs.msg import PoseStamped
+    from gento_control.node import Control
+
+    source = snapshot()
+    source.update(ready=True, active_task=False)
+    source['config'].update(enable_control=True, body_frame='body', left_frame='left', timeout=timeout)
+    source['controller_limits']['0']['acceleration'][6] = acceleration
+    statuses, logs = [], []
+
+    def rpc(operation, payload):
+        if operation == 'snapshot':
+            return source
+        assert operation == 'ik'
+        return [[0.] * 6 + [1.], [0.] * 7]
+
+    node = SimpleNamespace(cancel=threading.Event(), rpc=rpc, task_id='descent',
+                           check_stamp=lambda msg: None, heartbeat=lambda: None, connection_lost=False,
+                           get_logger=lambda: SimpleNamespace(warning=logs.append),
+                           status=lambda state, **kw: statuses.append((state, kw)))
+    msg = PoseStamped()
+    msg.header.frame_id = 'left'
+    msg.pose.position.x = .001
+    msg.pose.orientation.w = 1.
+    Control._run_task_once(node, 'pose', 0, msg)
+    state, details = statuses[-1]
+    assert state == 'rejected' and details['terminal']
+    assert details['planning_error'] == 'cartesian_plan_limit'
+    assert 'retime_count=1' in details['reason'] and 'max_points=5000' in details['reason']
+    assert 'task=descent' in logs[0] and '"joint": 7' in logs[0] and 'joint_acceleration' in logs[0]

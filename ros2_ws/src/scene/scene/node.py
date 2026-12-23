@@ -2698,7 +2698,11 @@ class VisionTargets(Node):
               and getattr(self, 'target_index', None) == 1
               and getattr(self, 'position1_goal', None) is not None
               and getattr(self, 'descent_retry_count', 0) < getattr(self, 'a1_descent_max_retries', 4) and self.allow_tool_z_rotation
-              and self.retryable_ik_rejection(status.get('reason', ''))
+              and (self.retryable_ik_rejection(status.get('reason', ''))
+                   or (status.get('planning_error') == 'cartesian_plan_limit'
+                       and status.get('terminal') is True
+                       and not status.get('reconnect_required')
+                       and getattr(self, 'grasp_flow', None) == 'A1'))
               and VisionTargets.retry_descent_orientation(self, task_id, status.get('reason', ''))):
             return
         elif (state == 'rejected' and not self.saw_motion and not self.restore_mode

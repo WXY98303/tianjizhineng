@@ -28,6 +28,10 @@ def interpolate(start, goal, fraction):
     return pose_matrix(pose, 1.)
 
 
+class CartesianPlanLimit(ValueError):
+    """Offline sampling would exceed the point budget or execution deadline."""
+
+
 class RateExceeded(ValueError):
     def __init__(self, arm, point, kind, values, limit, phase='path'):
         limits = list(limit) if isinstance(limit, (tuple, list)) else [limit]*len(values)
@@ -65,8 +69,14 @@ def prepare_cartesian(engine, starts, poses, goals):
     for attempt in range(6):
         engine.check_cancel()
         steps = math.ceil(duration*FREQUENCY)
-        if steps + 1 > engine.robot.max_point or (steps+1)/FREQUENCY + 1. >= c.timeout:
-            raise ValueError('Cartesian trajectory exceeds SDK capacity or motion timeout')
+        points = steps + 1
+        required = points / FREQUENCY + 1.
+        if points > engine.robot.max_point or required >= c.timeout:
+            raise CartesianPlanLimit(
+                'Cartesian trajectory exceeds SDK capacity or motion timeout: '
+                f'points={points}, max_points={engine.robot.max_point}, '
+                f'planned_s={steps/FREQUENCY:.3f}, required_with_margin_s={required:.3f}, '
+                f'timeout_s={c.timeout}, retime_count={attempt}')
         try:
             targets, plans, peaks = _sample(engine, starts, poses, goals, moving, steps)
             return targets, plans, {'planned_duration_s': steps/FREQUENCY,

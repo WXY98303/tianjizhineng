@@ -22,6 +22,7 @@ from gento_interfaces.srv import DriverQuery
 from gento_interfaces.action import ExecuteTrajectory
 from .conversions import JOINT_NAMES,BODY_JOINT_NAMES,HEAD_JOINT_NAMES,joint_target,body_target,head_target,pose_matrix,quaternion,body_target_to_sdk,rotate_tcp_in_body_frame
 from .planning import Planner
+from .cartesian import CartesianPlanLimit
 
 
 RECOVERY_TIMEOUT = 60.
@@ -259,6 +260,8 @@ class Control(Node):
             if snapshot['active_task']:raise ValueError('Driver busy; commands are not queued')
             self.heartbeat()
             planner=Planner(snapshot,self.rpc,self.cancel)
+            planner.on_retime = lambda event: self.get_logger().warning(
+                f'cartesian_retime task={self.task_id} {json.dumps(event)}')
             lines=[]
             goals=snapshot['matrices']
             if kind=='rotate_tcp':
@@ -455,7 +458,13 @@ class Control(Node):
                 if self.context.ok():self.stop_pub.publish(Empty())
             elif submitted:
                 if self.context.ok():self.stop_pub.publish(Empty())
-            self.status('stopped' if self.cancel.is_set() else ('rejected' if not submitted else 'fault'),reason=str(exc),terminal=True, reconnect_required=self.connection_lost)
+            state = 'stopped' if self.cancel.is_set() else ('rejected' if not submitted else 'fault')
+            details = {}
+            if (state == 'rejected' and handle is None and not self.connection_lost
+                    and isinstance(exc, CartesianPlanLimit)):
+                details['planning_error'] = 'cartesian_plan_limit'
+            self.status(state, reason=str(exc), terminal=True,
+                        reconnect_required=self.connection_lost, **details)
 
     def stop(self,_=None):
         self.cancel.set()

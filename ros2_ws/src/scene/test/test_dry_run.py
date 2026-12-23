@@ -1221,7 +1221,20 @@ def test_rejected_ik_retries_yaw_but_never_after_motion(monkeypatch):
     assert reports[-1][0] == 'rejected'
 
 
-def test_descent_ik_limit_retries_from_approach_with_new_tool_angle(monkeypatch):
+@pytest.mark.parametrize('rejection,retry', [
+    ({'reason': 'arm1 IK failed: -1011; joint5=-173.3455 deg, limits=[-173,173]'}, True),
+    ({'planning_error': 'cartesian_plan_limit'}, True),
+    ({'reason': 'Cartesian trajectory exceeds SDK capacity or motion timeout'}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'state': 'fault'}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'state': 'stopped'}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'reconnect_required': True}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'terminal': False}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'saw_motion': True}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'a1_descent_max_retries': 0}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'grasp_flow': 'A2'}, False),
+    ({'planning_error': 'cartesian_plan_limit', 'grasp_flow': 'A3'}, False),
+])
+def test_descent_ik_limit_retries_from_approach_with_new_tool_angle(monkeypatch, rejection, retry):
     VisionTargets = import_scene_node(monkeypatch)
     sent, reports = [], []
     publisher = SimpleNamespace(get_subscription_count=lambda: 1, publish=sent.append)
@@ -1229,7 +1242,7 @@ def test_descent_ik_limit_retries_from_approach_with_new_tool_angle(monkeypatch)
     scene = SimpleNamespace(
         state='waiting', control_state='completed', last_task_id='approach',
         waiting_task_id='descent', saw_motion=False, restore_mode=False,
-        target_index=1, descent_retry_count=0, allow_tool_z_rotation=True,
+        target_index=1, descent_retry_count=0, allow_tool_z_rotation=True, grasp_flow='A1',
         position1_goal=('right', (.5, -.1, .6), original),
         position1_solution=(0., original), position1_tip=(.5, -.1, .4),
         targets=[('right', (.5, -.1, .5), original, (.5, -.1, .3))],
@@ -1239,9 +1252,16 @@ def test_descent_ik_limit_retries_from_approach_with_new_tool_angle(monkeypatch)
         report=lambda state, **details: reports.append((state, details)),
         retryable_ik_rejection=VisionTargets.retryable_ik_rejection,
     )
+    rejection = rejection.copy()
+    for key in ('saw_motion', 'a1_descent_max_retries', 'grasp_flow'):
+        if key in rejection:
+            setattr(scene, key, rejection.pop(key))
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
-        'state': 'rejected', 'task_id': 'descent',
-        'reason': 'arm1 IK failed: -1011; joint5=-173.3455 deg, limits=[-173,173]'})))
+        'state': 'rejected', 'task_id': 'descent', 'terminal': True, **rejection})))
+    if not retry:
+        expected = 'reconnect_waiting' if rejection.get('reconnect_required') else 'idle'
+        assert scene.state == expected and scene.descent_retry_count == 0 and not sent
+        return
     assert scene.state == 'next' and scene.descent_retry_count == 1
     assert scene.target_index == 0 and len(scene.targets) == 2
     assert scene.yaw_candidates[scene.yaw_index][0] == 15.
