@@ -220,7 +220,7 @@ def test_back_pick_from_logged_measurements(monkeypatch, side, label, center, q,
 
 
 @pytest.mark.parametrize('problem', ['stale', 'invalid', 'disabled', 'fault', 'wrong_id'])
-@pytest.mark.parametrize('step', ['right_pick_lift', 'right_pick_translate', 'right_pick_body_translate'])
+@pytest.mark.parametrize('step', ['right_pick_lift', 'right_pick_translate', 'right_pick_body_translate', 'right_pick_body_x_translate'])
 def test_empty_pick_still_requires_healthy_current_command(monkeypatch, problem, step):
     node, s, _, _ = make_scene(monkeypatch, 'right', second=True)
     s.pick_side, s.pick_opening, s.pick_hold_id = 'right', .04, 42
@@ -254,11 +254,47 @@ def test_pick_offset_uses_original_position2_boundaries(monkeypatch, raw_x, expe
 
 
 @pytest.mark.parametrize('missing', [True, False])
-def test_body_pick_translation_requires_fresh_body_pose(monkeypatch, missing):
+@pytest.mark.parametrize('step', ['left_pick_body_translate', 'left_pick_body_x_translate'])
+def test_body_pick_translation_requires_fresh_body_pose(monkeypatch, missing, step):
     node, s, _, _ = make_scene(monkeypatch, 'left')
     s.pick_lift_offset, s.pick_hold_id = (0., .07, .05), 42
     s.pick_feedback = (time.monotonic(), NS(command_id=42, target_active=True, torque_holding=True))
-    s.post_grasp_targets = [('left_pick_body_translate', 'body_pose', None, None)]
+    s.post_grasp_targets = [(step, 'body_pose', None, None)]
     s.body_pose_feedback = None if missing else (NS(), time.monotonic() - 1.)
     assert not node.send_post_grasp_next(s)
     assert s.state == 'fault' and not s.post_grasp_targets
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('dx', [-.10, .10])
+@pytest.mark.parametrize('status,reason,moved', [
+    ('rejected', 'arm1 IK failed: -1011; no continuous legal IK', False),
+    ('rejected', 'no control subscriber', False),
+    ('fault', 'arm1 IK failed', False),
+    ('stopped', 'arm1 IK failed', False),
+    ('rejected', 'arm1 IK failed', True),
+])
+def test_pick_x_ik_fallback_to_body(monkeypatch, side, dx, status, reason, moved):
+    node, s, sent, _ = make_scene(monkeypatch, side)
+    s.pick_lift_offset = (dx, .07, .05)
+    s.pick_hold_id = 42
+    s.pick_feedback = (time.monotonic(), NS(command_id=42, target_active=True, torque_holding=True))
+    s.post_grasp_targets = [(f'{side}_pick_translate', 'cartesian', None, None),
+                            (f'{side}_pick_body_translate', 'body_pose', None, None),
+                            (f'{side}_pick_release', 'gripper', .04, None)]
+    s.state, s.saw_motion = 'waiting', moved
+    s.waiting_task_id = 'arm-x'
+    node.on_control_status(s, NS(data=json.dumps(dict(state=status, task_id='arm-x', reason=reason))))
+    if status != 'rejected' or moved or 'IK' not in reason:
+        assert s.state == 'fault' and not s.post_grasp_targets
+        return
+    assert s.state == 'next' and s.post_grasp_targets[0][0] == side + '_pick_body_x_translate'
+    s.body_pose_feedback = (NS(pose=NS(position=NS(x=.15, y=-.02, z=.60),
+        orientation=NS(x=0., y=.6, z=0., w=.8))), time.monotonic())
+    assert node.send_post_grasp_next(s)
+    assert sent[-1][0] == 'body_pose'
+    pose = sent[-1][1].pose
+    assert (pose.position.x, pose.position.y, pose.position.z) == pytest.approx((.15 + dx, -.02, .60))
+    assert (pose.orientation.y, pose.orientation.w) == pytest.approx((.6, .8))
+    node.on_control_status(s, NS(data=json.dumps(dict(state='completed', task_id='body-x'))))
+    assert s.state == 'next' and s.post_grasp_targets[0][0] == side + '_pick_body_translate'

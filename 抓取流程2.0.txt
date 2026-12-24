@@ -7,6 +7,8 @@ A2 正面按大圆高侧 H，背面（含遮挡）以原始 position2 为小圆�
 外夹参数按拍照位及 A2/A3 分开设置，单位 m。例如 a2_front_pick_hover_height_m、a2_front_pick_depth_m、a2_front_pick_opening_m 分别设置悬停高度、下探深度和开度（1～50 mm）。背面用 back 替换 front，A3 用 a3 替换 a2。
 工具尖端到 H 上方后张开，直线到 H 下方（悬停、开度、下探默认正面 40、50、10 mm，背面 30、40、5 mm），发送 TORQUE_GRIP，确认新命令电流保持或限时未确认但持续保持力矩，均不比较开度。手臂移位前只要求同一闭合命令有1秒内有效、已使能且无故障的反馈。闭合完成后丢失保持也继续，记录 pick_continue_without_hold。调姿辅助外夹要求保持输出完成。操作臂保持姿态，先沿body_base Z上升配置的lift_height_m（默认50mm），确认到位后，再保持当前Y/Z由手臂执行按原始MQTT position2选择的X平移，完成后躯干保持X/Z及姿态执行Y平移：X≤0.50m时X+100mm、X≥0.80m时X−100mm，其余X不变；Y∈[−0.05,0.05]m时左臂夹取躯干Y+70mm、右臂夹取躯干Y−70mm，原始Y≥0.15m且左臂夹取时躯干Y−70mm，Y≤−0.15m且右臂夹取时躯干Y+70mm，其余Y不变（包含±0.15m边界）。手臂Z、手臂X、躯干Y依次执行，各位移为0时跳过对应平移段，边界X=0.50/0.80m也触发对应X位移。躯干不额外抬升，到位后松爪至本次张开宽度，到位后操作臂回 pre 同时闭爪至 0 mm，两者均到位后躯干回所选拍照位，发 grasp 复拍。不附着、不计数。
 
+夹后手臂X平移若在执行前因IK失败被rejected且从未收到running/recovering，则保持手臂不动，替换为躯干同方向、同配置距离的X平移，保持躯干Y/Z/姿态。躯干X完成后继续原Y平移及松爪。回退前要求同闭合命令新鲜健康反馈、新鲜躯干位姿；非IK拒绝、已开始运动、fault或stopped不回退。躯干规划失败则停止，不循环重试。
+
 夹后移位参数分别在photo1_A2.yaml、photo2_A2.yaml、photo1_A3.yaml、photo2_A3.yaml，以a2_pick_move_或a3_pick_move_为前缀，单位均为m，重启scene生效。
 lift_height_m默认0.05；x_near_threshold_m/x_far_threshold_m默认0.50/0.80，对应x_near_offset_m/x_far_offset_m默认+0.10/−0.10。y_center_min_m/y_center_max_m默认−0.05/+0.05，对应y_center_left_offset_m/y_center_right_offset_m默认+0.07/−0.07，作用于躯干Y。y_left_outer_threshold_m/y_right_outer_threshold_m默认+0.15/−0.15，对应y_left_outer_offset_m/y_right_outer_offset_m默认−0.07/+0.07，作用于躯干Y。位移有正负号，设0可取消对应位移。所有触发边界均包含等于。阈值须按X近<远、Y右外<中央下限≤中央上限<左外排序。A2与A3独立，拍照位独立；这些参数只用于grasp外夹夹后动作。
 

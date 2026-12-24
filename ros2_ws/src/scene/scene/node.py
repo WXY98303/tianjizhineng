@@ -1112,7 +1112,7 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
-        if step.endswith(('_pick_lift', '_pick_translate', '_pick_body_translate')):
+        if step.endswith(('_pick_lift', '_pick_translate', '_pick_body_translate', '_pick_body_x_translate')):
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id):
@@ -1152,6 +1152,15 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
+        if step.endswith('_pick_body_x_translate'):
+            try:
+                target, orientation = VisionTargets.body_lift_pose(self, 0.)
+                target = (target[0] + self.pick_lift_offset[0], target[1], target[2])
+            except ValueError as exc:
+                self.post_grasp_targets.clear()
+                self.state = 'fault'
+                self.report('rejected', reason=str(exc))
+                return False
         if step.endswith('_pick_body_translate'):
             try:
                 target, orientation = VisionTargets.body_lift_pose(self, 0.)
@@ -2616,6 +2625,17 @@ class VisionTargets(Node):
                             self.report('rejected', reason='Post-grasp steps ended before final arm motions')
             elif state in ('rejected', 'fault', 'stopped'):
                 step = self.post_grasp_targets[0][0]
+                if (state == 'rejected' and step.endswith('_pick_translate') and
+                        not self.saw_motion and VisionTargets.retryable_ik_rejection(status.get('reason'))):
+                    side = step.split('_')[0]
+                    self.post_grasp_targets[0] = (f'{side}_pick_body_x_translate', 'body_pose', None, None)
+                    self.last_task_id = task_id
+                    self.waiting_task_id = None
+                    self.state = 'next'
+                    self.next_at = time.monotonic() + .2
+                    self.report('pick_x_body_fallback', arm=side, shift_x_m=self.pick_lift_offset[0],
+                                reason=status.get('reason'), rejected_task_id=task_id)
+                    return
                 self.last_task_id = task_id
                 self.post_grasp_targets.clear()
                 self.post_grasp_dual_pending = False
