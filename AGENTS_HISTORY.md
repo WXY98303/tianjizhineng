@@ -1077,3 +1077,8 @@
 
 - A2 grasp背面含遮挡，较小倾角严格>70°用a2_workpiece_diameter_m默认162mm，其余80mm；两套A2新增a2_back_large_circle_tilt_threshold_deg。沿用position2圆心及back参数，不加轴向补偿。A3保留小圆。归档12月23日一条。
 - scene构建通过，提交版1673通过、原1项失败。未部署tianji，圆心及夹取待验证。
+
+### 2026-12-24：J4避让零值跳过
+
+- a1_body_j4_clearance_rad=0时不入队body_j4_clearance，继续pre/拍照位；非零保持原动作。同步说明，归档12月23日一条。
+- scene构建、4项专项通过；提交版1638通过、原1项失败。未部署tianji，待实测。

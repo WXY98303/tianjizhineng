@@ -14,6 +14,9 @@ Starts the dual-arm driver, feedback, control, and MQTT scene in the same sessio
 auto_clear_error:=true clears runtime faults once and restores prior enable with trusted zero (default false).
 Robot launch arguments are forwarded to scripts/run_real_robot.sh. Scene parameter
 defaults come from scene.launch.py; pass dry_run:=true for a preview.
+Complete output is saved under log/runtime/<timestamp>_<mode>_<pid>/complete.log.
+Set TIANJI_LOG_ROOT to override the log root. Repeated SDK workspace/J4 singularity
+messages are summarized on screen only; the complete log retains every line.
 HELP
   exit 0
 fi
@@ -21,6 +24,11 @@ fi
 if [[ "${gripper_mode:-}" != first && "${gripper_mode:-}" != second ]]; then
   echo "Start through run_all_first.sh or run_all_second.sh." >&2
   exit 2
+fi
+
+if [[ "${TIANJI_SESSION_LOG_ACTIVE:-}" != 1 ]]; then
+  exec python3 "$workspace_dir/scripts/session_log.py" --mode "$gripper_mode" -- \
+    bash "$workspace_dir/scripts/run_all_common.sh" "$@"
 fi
 
 if [[ "${1:-}" == "--build" ]]; then
@@ -59,11 +67,14 @@ else
   ./scripts/run_gripper_second.sh "${gripper_args[@]}" &
 fi
 gripper_pid=$!
+robot_pid=''
 
 cleanup() {
   trap - EXIT INT TERM
-  kill -INT "$robot_pid" "$gripper_pid" 2>/dev/null || true
-  wait "$robot_pid" "$gripper_pid" 2>/dev/null || true
+  local pids=("$gripper_pid")
+  [[ -z "$robot_pid" ]] || pids+=("$robot_pid")
+  kill -INT "${pids[@]}" 2>/dev/null || true
+  wait "${pids[@]}" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT

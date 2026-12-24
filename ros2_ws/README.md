@@ -159,6 +159,11 @@ ROS 2 Humble 工作空间，提供双臂、躯干、夹爪控制，关节与法�
 两个终端须使用相同的 ROS_DOMAIN_ID 和可互通的 DDS 配置。只有 driver 建立 SDK 连接，control 通过 ROS 接口使用它。
 `scripts/run_scene.sh` 只启动视觉目标节点，不启动真机驱动；须确保 control 与 feedback 已运行。
 `run_all_first.sh` 和 `run_all_second.sh` 在一个终端管理夹爪和双臂/场景两个 launch 进程，退出时一同停止。
+
+每次启动自动创建 `ros2_ws/log/runtime/<日期时间>_<first或second>_<pid>/complete.log`，控制台开头打印绝对路径。记录启动检查、可选构建、两路 launch、ROS节点及SDK直接输出的合并stdout/stderr，不依赖可能为空的ROS `launch.log`；按收到的字节即时落盘，关闭时记录退出码。可用环境变量 `TIANJI_LOG_ROOT` 更改保存根目录。远端 `~/arm_first.sh` 和 `~/arm_second.sh` 已确认分别调用这两个入口，因此同步项目脚本后也自动记录。
+
+仅对终端中重复的 `FX_InvKine_Pilot: Target is out of workspace, and Joint4 is near singularity` 去重：首次原文显示，后续每5秒汇总重复次数，退出时补汇总；其他错误正常显示，`complete.log` 仍逐字保留全部重复输出。独立启动 `ros2 launch` 不经过此显示过滤。Ctrl+C/SIGTERM会转发到启动进程组，原整机退出清理继续生效；日志文件无法创建时不启动节点。日志不自动删除，目录不纳入Git。修改仅本地验证，尚未部署tianji。
+
 可通过 `./run_all_second.sh dry_run:=true` 让场景只预览。
 `run_all_*` 通过 `gento_driver/dual_arm.launch.py` 包含 `scene/scene.launch.py`；场景参数默认值统一以 `scene.launch.py` 为准。修改 launch 源文件后需重新构建并重启相应节点。
 scene 默认 MQTT Broker 为本机 `127.0.0.1:1883`，可通过
