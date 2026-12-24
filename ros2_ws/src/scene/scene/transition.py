@@ -259,7 +259,8 @@ class Alignment:
         error = angle_deg(quaternion_multiply(inverse(self.targets[self.owner]), predicted))
         if error > self.tolerances[self.owner] + 1e-9:
             raise ValueError(f'{self.owner} J5 cannot reach workpiece target: residual {error:.3f} deg')
-        self.turn_points = joint5_restore_waypoints(start, math.degrees(start - goal))
+        # Keep limit validation, then issue one absolute J5 target for alignment.
+        self.turn_points = joint5_restore_waypoints(start, math.degrees(start - goal))[-1:]
         node.place_actions[1:1] = [self.turn_step] * len(self.turn_points)
         node.report(f'{self.owner}_workpiece_turn_planned', target_rad=goal, residual_deg=error,
                     target_xyzw=self.targets[self.owner], predicted_xyzw=predicted)
@@ -275,7 +276,7 @@ class Alignment:
         if error > self.max_error:
             raise ValueError(f'J5 cannot align workpiece: residual {error:.3f} deg')
         # The restore helper takes the angle to undo, not the signed move.
-        self.waypoints = joint5_restore_waypoints(joints[4], math.degrees(joints[4] - self.goal))
+        self.waypoints = joint5_restore_waypoints(joints[4], math.degrees(joints[4] - self.goal))[-1:]
         self.previous = joints[4]
         fixed = compose_pose(*flange_pose(node, side), relative)
         if self.turn_before_clamp:
@@ -501,7 +502,7 @@ class RightClampRecovery:
             raise ValueError('Unexpected interrupted alignment sequence')
         a.previous = j5
         if abs(a.goal - j5) > .005:
-            a.waypoints = joint5_restore_waypoints(j5, math.degrees(j5 - a.goal))
+            a.waypoints = joint5_restore_waypoints(j5, math.degrees(j5 - a.goal))[-1:]
             node.place_actions.insert(0, ('align_j5', 'left'))
         a.support_id = right.command_id
 

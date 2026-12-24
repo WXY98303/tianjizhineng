@@ -1061,3 +1061,32 @@ def test_owner_overload_after_align_owner_recovers_before_turn(monkeypatch, prob
     assert a.recovery is None and a.turn_grip_id == held.command_id
     assert n.place_step == (f'turn_{owner}_j5', owner)
     assert n.workpiece_attachments[owner] == original
+
+
+@pytest.mark.parametrize('start_deg', [-60., -45.])
+def test_large_right_owner_turn_uses_one_absolute_target(monkeypatch, start_deg):
+    cls, n, sent, reports = photo2_right_scene(monkeypatch)
+    a = n.alignment
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.place_step == ('align_owner', 'right'):
+            break
+    step(cls, n, sent, 60)
+    initial = list(n.joints['right'])
+    initial[4] = math.radians(start_deg)
+    a.owner_j5 = initial[4]
+    n.joints['right'] = tuple(initial)
+    n.rotations['right'] = quaternion_multiply(RIGHT_ZERO, yaw(initial[4]))
+    for task in range(50):
+        step(cls, n, sent, task)
+        if n.place_step == ('turn_right_j5', 'right'):
+            break
+    assert n.place_step == a.turn_step
+    assert abs(a.owner_j5 - math.radians(start_deg)) > math.pi / 2
+    assert n.place_actions.count(a.turn_step) == 1 and not a.turn_points
+    assert sent[-1][1].position[4] == pytest.approx(a.owner_j5)
+    step(cls, n, sent, 80)
+    step(cls, n, sent, 81)
+    assert n.place_step == ('align_helper', 'left')
+    assert sum(event == 'place_step_sent' and info['step'] == 'turn_right_j5'
+               for event, info in reports) == 1

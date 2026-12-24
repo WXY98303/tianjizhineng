@@ -282,7 +282,7 @@ flowchart TD
         ALIGN_FACE -- "背面" --> ALIGN_BACK["交接后接收臂退回交接预备位<br/>仅原抓取臂回 pre，到位后接收臂直接到调角位"] --> ALIGN_BODY
         ALIGN_BODY["确认辅助臂空闲"]
         ALIGN_BODY --> ALIGN_CLAMP["持件臂到调角位，左持件或 photo2 右持件先转 J5，外夹前和解除内撑前复核误差 ≤10°<br/>photo1 右持件保持不动<br/>辅助臂到外夹位<br/>张开40mm，上升50mm，力矩闭合并确认保持"]
-        ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，仅转J5<br/>内撑电流保持或27mm到位，重建附着关系"]
+        ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，J5一次到最终绝对角度<br/>内撑电流保持或27mm到位，重建附着关系"]
         ALIGN_ROTATE --> ALIGN_EXIT["辅助臂张开40mm、退回、收至0mm<br/>双臂回pre、躯干回body_photo<br/>由辅助臂抓第二件"]
         ALIGN_EXIT --> SECOND_WAIT_STATE --> PHOTO_REQUEST
         ALIGN_CLAMP -. "空夹或异常" .-> ERROR
