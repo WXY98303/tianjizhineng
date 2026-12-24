@@ -100,6 +100,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome, raw_x):
     if outcome == 'lost':
         assert any(event == 'pick_continue_without_hold' and info['step'] == side + '_pick_lift'
                    for event, info in reports)
+    assert s.repeated_pick_guard.count == 1
     assert opens == [width, 0., width, 0.]
     assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
     assert s.attached_workpiece == previous

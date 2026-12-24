@@ -9,6 +9,8 @@ A2 正面按大圆高侧 H，背面（含遮挡）以原始 position2 为小圆�
 
 夹后手臂X平移若在执行前因IK失败被rejected且从未收到running/recovering，则保持手臂不动，替换为躯干同方向、同配置距离的X平移，保持躯干Y/Z/姿态。躯干X完成后继续原Y平移及松爪。回退前要求同闭合命令新鲜健康反馈、新鲜躯干位姿；非IK拒绝、已开始运动、fault或stopped不回退。躯干规划失败则停止，不循环重试。
 
+A2/A3 grasp复拍重复工件过滤共用所选photo1_A1.yaml或photo2_A1.yaml的pick_retry_max_attempts（默认2）、pick_retry_position_tolerance_m（默认0.02m）和pick_retry_orientation_tolerance_deg（默认10°）。按原始position2欧氏距离及原始orientation四元数最短旋转角比较（q与−q等价），容差含边界；同一首/第二件等待阶段、同正背面类别，忽略遮挡标签变化及A2/A3之间分流变化。每次外夹移位、释放、回pre和回拍照位全部完成才计一次。连续两轮后再收到相近目标，发非retained纯文本no并继续等待下一件，不消耗拍照门、不运动、不附着/增加持件数，也不发布grasp。重复被拒绝不清除记录，位置/姿态明显改变的新目标完成一轮后重新计1。新一轮start或已接受A1目标清除记录。IK拒绝/故障中断不计完成。no发布失败停止。此机制推断复拍目标未移走，不证明是否曾夹起，也不是真实工件ID跟踪；节点重启记录清空。
+
 夹后移位参数分别在photo1_A2.yaml、photo2_A2.yaml、photo1_A3.yaml、photo2_A3.yaml，以a2_pick_move_或a3_pick_move_为前缀，单位均为m，重启scene生效。
 lift_height_m默认0.05；x_near_threshold_m/x_far_threshold_m默认0.50/0.80，对应x_near_offset_m/x_far_offset_m默认+0.10/−0.10。y_center_min_m/y_center_max_m默认−0.05/+0.05，对应y_center_left_offset_m/y_center_right_offset_m默认+0.07/−0.07，作用于躯干Y。y_left_outer_threshold_m/y_right_outer_threshold_m默认+0.15/−0.15，对应y_left_outer_offset_m/y_right_outer_offset_m默认−0.07/+0.07，作用于躯干Y。位移有正负号，设0可取消对应位移。所有触发边界均包含等于。阈值须按X近<远、Y右外<中央下限≤中央上限<左外排序。A2与A3独立，拍照位独立；这些参数只用于grasp外夹夹后动作。
 

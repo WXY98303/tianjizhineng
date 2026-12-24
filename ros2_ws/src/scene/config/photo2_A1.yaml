@@ -4,6 +4,10 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
+    # A2/A3 grasp复拍同一工件最多尝试两次，第三次发no；只统计完成并回拍照位的尝试。
+    pick_retry_max_attempts: 2
+    pick_retry_position_tolerance_m: 0.02
+    pick_retry_orientation_tolerance_deg: 10.0
     # 第二件跨中心线限制，A1用position1.Y，A2/A3用position2.Y，单位m。
     # 左臂Y>=下限（包含边界），右臂Y<上限（不包含边界）；独立于中央方位角过滤。
     second_grasp_left_y_min_m: -0.05

@@ -27,6 +27,7 @@ from .arm_positions import load_arm_positions, load_photo_config
 from .action_parameters import grasp_home_lift, pick_settings, pick_move_offset
 from .transition import (Alignment, RightClampRecovery, RightOwnerRecovery, OwnerPreTurnRecovery,
                          RightSupportRegraspRecovery, handover_steps, other as opposite_arm)
+from .pick_retry import retry_guard, retry_tolerances
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
@@ -239,6 +240,7 @@ class VisionTargets(Node):
         self.grasp_target = None
         self.vision_label = None
         self.grasp_flow = 'A1'
+        self.repeated_pick_guard = None
         self.pick_opening = None
         self.a2_gripper_opened = False
         self.a2_wait_state = 'idle'
@@ -2595,6 +2597,10 @@ class VisionTargets(Node):
                         self.grasp_photo_ready = True
                         self.report('ik_recovery_completed', next_state=self.state)
                     elif step in ('a2_body_photo_restore', 'occluded_body_photo_restore'):
+                        if step == 'a2_body_photo_restore' and getattr(self, 'pick_opening', None):
+                            guard = retry_guard(self)
+                            guard.complete(*retry_tolerances(self))
+                            self.report('pick_retry_attempt_completed', attempts=guard.count)
                         self.pick_opening = None
                         self.state = self.a2_wait_state
                         self.a2_gripper_opened = False
@@ -3130,6 +3136,19 @@ class VisionTargets(Node):
                     if not self.dry_run:
                         VisionTargets.notify_ignored_target(self)
                     return
+            if (not elbow_a1 and (flow == 'A2' or is_a3) and
+                    getattr(self, 'grasp_process', 'stir') == 'grasp'):
+                guard = retry_guard(self)
+                record = guard.record(self.state, label, (range_position, parsed[0][1]))
+                if (guard.count >= getattr(self, 'pick_retry_max_attempts', 2) and
+                        guard.matches(record, *retry_tolerances(self))):
+                    distance, angle = guard.differences(record)
+                    self.report('repeated_pick_ignored', flow='A3' if is_a3 else flow,
+                                attempts=guard.count, position_delta_m=distance,
+                                orientation_delta_deg=angle, position2_m=range_position)
+                    if not self.dry_run:
+                        VisionTargets.notify_ignored_target(self)
+                    return
             if elbow_a1:
                 if len(parsed) < 2 or all(v == 0. for v in parsed[1][0]):
                     raise ValueError('Outside A1 elbow constraint requires valid nonzero position2')
@@ -3174,6 +3193,8 @@ class VisionTargets(Node):
             if outside_low:
                 selected_arm = 'right' if selection_y >= 0. else 'left'
                 routed = [(selected_arm, target) for _, target in routed]
+            if flow == 'A1':
+                self.repeated_pick_guard = None
             self.grasp_photo_ready = False
             if self.state == 'awaiting_second_target' and outside_low:
                 if (getattr(self, 'workpiece_faces', {}).get(selected_arm) in ('front', 'back') or
@@ -3270,6 +3291,8 @@ class VisionTargets(Node):
                         self.a2_y_constraint['mode'] = 'a3_pick_tip_only'
                     small = label in ('无遮挡背面', '有遮挡背面')
                     self.pick_side = side
+                    retry_guard(self).begin(retry_guard(self).record(
+                        self.a2_wait_state, label, (range_position, parsed[0][1])))
                     self.pick_lift_offset = pick_move_offset(self, flow, range_position, side)
                     hover_height, depth, self.pick_opening = pick_settings(self, flow, small)
                     if not is_a3:

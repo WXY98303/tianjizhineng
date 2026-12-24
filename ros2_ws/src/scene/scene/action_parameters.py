@@ -3,6 +3,9 @@ import math
 
 # Fallbacks for direct node startup; normal launch loads the YAML values.
 ACTION_PARAMETERS = {
+    'pick_retry_max_attempts': (2, 1, 20),
+    'pick_retry_position_tolerance_m': (.020, 0., 1.),
+    'pick_retry_orientation_tolerance_deg': (10., 0., 180.),
     'place_left_offset_x_m': (0., -1., 1.),
     'place_left_offset_y_m': (0., -1., 1.),
     'place_left_offset_z_m': (0., -1., 1.),
