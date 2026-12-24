@@ -3220,13 +3220,13 @@ class VisionTargets(Node):
                     small = label in ('无遮挡背面', '有遮挡背面')
                     self.pick_side = side
                     raw_x, raw_y = range_position[:2]
-                    dx = .10 if raw_x < .50 else -.10 if raw_x > .80 else 0.
+                    dx = .10 if raw_x <= .50 else -.10 if raw_x >= .80 else 0.
                     dy = 0.
                     if -.05 <= raw_y <= .05:
                         dy = .10 if side == 'left' else -.10
-                    elif raw_y > .15 and side == 'left':
+                    elif raw_y >= .15 and side == 'left':
                         dy = -.10
-                    elif raw_y < -.15 and side == 'right':
+                    elif raw_y <= -.15 and side == 'right':
                         dy = .10
                     self.pick_lift_offset = (dx, dy, .050)
                     hover_height, depth, self.pick_opening = pick_settings(self, flow, small)

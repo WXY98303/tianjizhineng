@@ -209,7 +209,7 @@ def test_empty_pick_still_requires_healthy_current_command(monkeypatch, problem)
     assert s.state == 'fault' and not s.post_grasp_targets
 
 
-@pytest.mark.parametrize('raw_x,expected_x', [(.49, .10), (.50, 0.), (.70, 0.), (.80, 0.), (.81, -.10)])
+@pytest.mark.parametrize('raw_x,expected_x', [(.49, .10), (.50, .10), (.70, 0.), (.80, -.10), (.81, -.10)])
 @pytest.mark.parametrize('raw_y', [-.151, -.15, -.149, -.051, -.05, 0., .05, .051, .149, .15, .151])
 def test_pick_offset_uses_original_position2_boundaries(monkeypatch, raw_x, expected_x, raw_y):
     node, s, sent, _ = make_scene(monkeypatch, 'left')
@@ -220,8 +220,8 @@ def test_pick_offset_uses_original_position2_boundaries(monkeypatch, raw_x, expe
     s.queue = json.dumps(data).encode()
     node.tick(s)
     expected_y = (.10 if s.pick_side == 'left' else -.10) if abs(raw_y) <= .05 else 0.
-    if raw_y > .15 and s.pick_side == 'left':
+    if raw_y >= .15 and s.pick_side == 'left':
         expected_y = -.10
-    elif raw_y < -.15 and s.pick_side == 'right':
+    elif raw_y <= -.15 and s.pick_side == 'right':
         expected_y = .10
     assert s.pick_lift_offset == pytest.approx((expected_x, expected_y, .05))
