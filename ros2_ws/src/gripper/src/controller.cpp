@@ -181,7 +181,8 @@ Feedback Controller::sample() {
     f.current_limit_reached = current_limit_reached_;
     f.target_active = f.valid && target_valid_ && grip_ != Grip::Lost;
     f.target_position_m = target_m_;
-    f.torque_cycle_completed = f.valid && f.enabled && (grip_ == Grip::Holding || grip_ == Grip::Empty);
+    f.torque_cycle_completed = f.valid && f.enabled && (grip_ == Grip::Holding || grip_ == Grip::Empty ||
+        (allow_empty_ && grip_ == Grip::Ramp && output_ == holding_));
     f.torque_holding = f.valid && f.enabled && grip_ == Grip::Holding;
     f.holding_position = f.valid && f.enabled && current_limit_reached_ && target_valid_;
     f.at_target = grip_ == Grip::Off && f.valid && f.error_code == 0 && f.enabled && target_valid_ &&

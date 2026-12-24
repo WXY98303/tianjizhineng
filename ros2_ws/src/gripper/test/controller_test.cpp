@@ -324,7 +324,10 @@ int main() {
             check(!c.sample().torque_cycle_completed, "below threshold confirmed contact");
             for (int i = 0; i < 7; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(105));
-                c.sample();
+                auto ramped = c.sample();
+                if (i == 4)
+                    check(ramped.torque_cycle_completed && !ramped.torque_holding &&
+                          hw->output == 30, "ramp completion waited for contact timeout");
             }
             auto f = c.sample();
             check(f.valid && f.enabled && f.target_active && f.torque_cycle_completed &&

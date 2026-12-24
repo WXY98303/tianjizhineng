@@ -1150,6 +1150,9 @@ class VisionTargets(Node):
         if step in ('grasp_home_lift', 'occluded_body_lift', 'body_pick_raise'):
             try:
                 target, orientation = VisionTargets.body_lift_pose(self, target)
+                if step == 'body_pick_raise':
+                    center_y = .050 if self.pick_side == 'right' else -.050
+                    target = (target[0], target[1] + center_y, target[2])
             except ValueError as exc:
                 self.post_grasp_targets.clear()
                 self.state = 'fault'

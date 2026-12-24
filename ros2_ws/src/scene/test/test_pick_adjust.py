@@ -98,7 +98,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
         side + '_gripper', line, side + '_gripper', line, 'body_pose', side + '_gripper',
         side + '_joints', side + '_gripper', 'body_pose', 'mqtt']
     body = sent[-6][1].pose
-    assert (body.position.x, body.position.y, body.position.z) == pytest.approx((.15, -.02, .65))
+    assert (body.position.x, body.position.y, body.position.z) == pytest.approx((.15, -.02 + (.05 if side == 'right' else -.05), .65))
     assert (body.orientation.y, body.orientation.w) == pytest.approx((.6, .8))
     lift = sent[-7][1]
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
