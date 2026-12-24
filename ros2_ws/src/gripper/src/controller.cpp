@@ -43,10 +43,14 @@ void Controller::update_grip(const HardwareState& s) {
         throw std::runtime_error("invalid torque feedback");
     if ((grip_ == Grip::Approach || grip_ == Grip::Ramp) && now - started_ > std::chrono::seconds(10))
         throw std::runtime_error("torque grip timed out");
-    if (grip_ == Grip::Approach && s.position_m <= target_m_ + .001) {
-        // Empty close. Cancel torque instead of loading the mechanical stop.
+    // A removed part can let the jaws run closed even after hold was lost.
+    // Stop at the measured angle instead of commanding further travel to zero.
+    if (s.position_m <= target_m_ + .002) {
         leave_torque();
-        hardware_->move(target_m_, target_speed_mps_);
+        hardware_->hold_position(s.motor_position_rad, target_speed_mps_);
+        target_m_ = s.position_m;
+        std::cerr << "[GRIPPER] close guard motor_id=" << motor_id_
+                  << " command_id=" << last_command_id_ << " position_m=" << target_m_ << '\n';
         return;
     }
     const bool loaded = s.motor_torque_percent >= .7 * output_ &&
@@ -59,13 +63,15 @@ void Controller::update_grip(const HardwareState& s) {
         ramp_ = now;
         grip_ = Grip::Ramp;
     }
-    if (s.position_m <= target_m_ + .001)
-        throw std::runtime_error("external grip reached closing limit after contact");
     if (grip_ == Grip::Lost) return;
     if (std::abs(s.position_m - contact_m_) > .002 || (grip_ == Grip::Holding && !loaded)) {
         // Withdraw confirmation without deliberately dropping a possibly held load.
         grip_ = Grip::Lost;
-        std::cerr << "[GRIPPER] torque hold lost motor_id=" << motor_id_ << '\n';
+        std::cerr << "[GRIPPER] torque hold lost motor_id=" << motor_id_
+                  << " command_id=" << last_command_id_ << " position_m=" << s.position_m
+                  << " contact_m=" << contact_m_ << " previous_m=" << previous_.position_m
+                  << " torque_percent=" << s.motor_torque_percent << " requested=" << output_
+                  << " current_a=" << s.motor_current_a << " speed_rad_s=" << s.motor_speed_rad_s << '\n';
         return;
     }
     if (grip_ == Grip::Ramp) {

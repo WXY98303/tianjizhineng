@@ -1111,12 +1111,16 @@ class VisionTargets(Node):
         if step.endswith('_pick_lift') or step == 'body_pick_raise':
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
-                    feedback[1].command_id != self.pick_hold_id or
-                    not Alignment.pick_done(feedback[1])):
+                    feedback[1].command_id != self.pick_hold_id):
                 self.post_grasp_targets.clear()
                 self.state = 'fault'
-                self.report('rejected', reason=f'Missing fresh torque hold or 0 mm confirmation at {step}')
+                self.report('rejected', reason=f'Missing fresh healthy feedback for pick command at {step}')
                 return False
+            # A2/A3 only reposition loose parts. A confirmed close may later
+            # lose contact without invalidating the lift or the release.
+            if not Alignment.torque_hold(feedback[1]):
+                self.report('pick_continue_without_hold', step=step,
+                            command_id=self.pick_hold_id, position_m=feedback[1].position_m)
         if step.endswith('_pick_lift'):
             current = self.current_arm_pose(side)
             if current is None:

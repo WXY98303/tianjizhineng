@@ -11,11 +11,11 @@ from test_a2 import advance, make_scene, payload
 @pytest.mark.parametrize('side', ['left', 'right'])
 @pytest.mark.parametrize('outside', [False, True])
 @pytest.mark.parametrize('back', [False, True])
-@pytest.mark.parametrize('empty', [False, True])
-def test_pick_adjust(monkeypatch, side, outside, back, empty):
+@pytest.mark.parametrize('outcome', ['held', 'empty', 'lost'])
+def test_pick_adjust(monkeypatch, side, outside, back, outcome):
     node, s, sent, reports = make_scene(monkeypatch, side, second=True)
     height, depth, width = (.030, .005, .040) if back else (.040, .010, .050)
-    if empty:
+    if outcome == 'empty':
         height, depth, width = .025, .007, .036
         prefix = ('a3' if outside else 'a2') + ('_back_pick_' if back else '_front_pick_')
         setattr(s, prefix + 'hover_height_m', height)
@@ -41,6 +41,10 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
     opens = []
     for task in range(40):
         if s.post_grasp_targets and s.post_grasp_targets[0][0] == 'body_pick_raise':
+            if outcome == 'lost' and s.state == 'next':
+                msg.torque_holding = msg.target_active = False
+                msg.position_m = .034976
+                node.on_gripper_state(s, side, msg)
             pose = NS(position=NS(x=.15, y=-.02, z=.60), orientation=NS(x=0., y=.6, z=0., w=.8))
             s.body_pose_feedback = (NS(pose=pose), time.monotonic())
         if s.state == 'waiting' and s.gripper_pending:
@@ -68,8 +72,8 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
                 msg.position_m = .008
                 node.on_gripper_state(s, side, msg)
                 assert s.state == 'gripper_waiting'
-                if empty:
-                    msg.position_m = .0001
+                if outcome == 'empty':
+                    msg.position_m = msg.target_position_m = .0018
                 else:
                     msg.torque_holding = True
                     msg.position_m = msg.target_position_m = .018
@@ -81,6 +85,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
             advance(node, s, task)
         if s.grasp_photo_ready:
             break
+    if outcome == 'lost':
+        assert any(event == 'pick_continue_without_hold' and info['step'] == 'body_pick_raise'
+                   for event, info in reports)
     assert opens == [width, 0., width, 0.]
     assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
     assert s.attached_workpiece == previous
@@ -190,3 +197,18 @@ def test_back_pick_from_logged_measurements(monkeypatch, side, label, center, q,
     assert plan['opening_m'] == .04
     assert [v*1000 for v in plan['down_m']] == pytest.approx(down_mm, abs=.001)
     assert plan['hover_m'][2] - plan['down_m'][2] == pytest.approx(.035)
+
+
+@pytest.mark.parametrize('problem', ['stale', 'invalid', 'disabled', 'fault', 'wrong_id'])
+def test_empty_pick_still_requires_healthy_current_command(monkeypatch, problem):
+    node, s, _, _ = make_scene(monkeypatch, 'right', second=True)
+    s.pick_side, s.pick_opening, s.pick_hold_id = 'right', .04, 42
+    s.get_clock = lambda: NS(now=lambda: NS(nanoseconds=10**9))
+    s.post_grasp_targets = [('body_pick_raise', 'body_pose', .05, None)]
+    node.on_gripper_state(s, 'right', NS(
+        stamp=NS(sec=int(problem != 'stale'), nanosec=0),
+        valid=problem != 'invalid', enabled=problem != 'disabled',
+        error_code=128 if problem == 'fault' else 0,
+        command_id=43 if problem == 'wrong_id' else 42))
+    assert not node.send_post_grasp_next(s)
+    assert s.state == 'fault' and not s.post_grasp_targets

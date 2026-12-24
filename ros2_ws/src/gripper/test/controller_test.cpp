@@ -292,6 +292,12 @@ int main() {
                   !held.current_limit_reached && !held.holding_position, "torque feedback");
             hw->state.motor_torque_percent = 0;
             check(!c.sample().torque_holding && hw->state.enabled, "lost grip");
+            hw->state.position_m = .0018;
+            hw->state.motor_position_rad = 61.5;
+            auto stopped = c.sample();
+            check(stopped.valid && stopped.at_target && !stopped.torque_holding &&
+                  hw->output == 0 && hw->holds == 1 && hw->held_angle == 61.5 &&
+                  hw->moves == 0, "guard after removing part");
             check(c.command({Action::Move, .04}).accepted && hw->output == 0 &&
                   hw->state.position_m == .04, "release mode");
             hw->state.motor_current_a = 0;
