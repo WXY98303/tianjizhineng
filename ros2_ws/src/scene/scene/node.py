@@ -2796,7 +2796,10 @@ class VisionTargets(Node):
             self.last_task_id = task_id
             self.targets.pop(0)
             if not restoring and getattr(self, 'a2_low_crossing', False):
-                self.a2_low_crossing = False
+                self.a2_low_crossing = len(self.targets) > 1
+                self.position1_tip = tip_position
+                self.position1_solution = (yaw_deg, orientation)
+                self.yaw_candidates = None
                 self.state = 'next'
                 self.next_at = time.monotonic() + self.interval
                 self.report('a2_low_crossing_completed', arm=side, tip_position=tip_position)
@@ -2874,19 +2877,25 @@ class VisionTargets(Node):
                           and (retryable_ik(reason_text)
                                or VisionTargets.recoverable_grasp_rejection(reason_text)))
             recovery_side = self.targets[0][0] if recover_ik and self.targets else None
-            if (recovery_side and getattr(self, 'a2_low_pick', None) and self.grasp_flow == 'A2'
+            if (recovery_side and getattr(self, 'a2_pick_alternatives', None) and self.grasp_flow == 'A2'
                     and self.target_index in (0, 1)
                     # The ranking header itself says "armN IK/path" even for non-IK failures.
                     and retryable_ik(reason_text.partition('IK/path): ')[2] or reason_text)
                     and not VisionTargets.sdk_param_get_rejection(reason_text)):
-                side, low, orientation, height, depth = self.a2_low_pick
-                self.a2_low_pick = None
-                # After opening, keep the selected yaw and cross at high-hover Z.
+                name, edge, orientation, height, depth, clearance_z = self.a2_pick_alternatives.pop(0)
+                side = recovery_side
                 crossing = self.target_index == 1
-                hover_z = self.position1_tip[2] if crossing else low[2] + height
+                hover_z = clearance_z if crossing else edge[2] + height
                 self.targets.clear()
-                for z in (hover_z, low[2] - depth):
-                    tip = (*low[:2], z)
+                # A direct approach to the low rim can leave us below the next rim.
+                if crossing and self.position1_tip[2] < clearance_z - 1e-9:
+                    lift = (*self.position1_tip[:2], clearance_z)
+                    flange, q = flange_target_from_tip(lift, self.position1_solution[1], self.tool_tip_offset_z_m)
+                    self.targets.append((side, flange, q, lift))
+                if crossing and name == 'low':
+                    orientation = self.position1_solution[1]
+                for z in (hover_z, edge[2] - depth):
+                    tip = (*edge[:2], z)
                     flange, q = flange_target_from_tip(tip, orientation, self.tool_tip_offset_z_m)
                     self.targets.append((side, flange, q, tip))
                 self.a2_low_crossing = crossing
@@ -2894,8 +2903,8 @@ class VisionTargets(Node):
                 self.yaw_index = 0
                 self.state = 'next'
                 self.next_at = time.monotonic() + .2
-                self.report('a2_back_low_fallback', arm=side, edge_m=low,
-                            hover_m=self.targets[0][3], down_m=self.targets[1][3], reason=reason_text)
+                self.report(f'a2_back_{name}_fallback', arm=side, edge_m=edge,
+                            hover_m=self.targets[-2][3], down_m=self.targets[-1][3], reason=reason_text)
                 return
             self.targets.clear()
             self.grasp_target = None
@@ -3263,7 +3272,7 @@ class VisionTargets(Node):
                             position2_y_m=self.elbow_position2_y_m,
                             elbow_y_limit_m=self.elbow_position2_y_m + (-.03 if parsed[0][0][1] > 0 else .03))
             self.pick_opening = None
-            self.a2_low_pick = None
+            self.a2_pick_alternatives = None
             self.a2_low_crossing = False
             self.a3_grasp = is_a3
             self.a3_stage = 'translate'
@@ -3408,7 +3417,16 @@ class VisionTargets(Node):
                         edge = high_side_edge(position2, parsed[0][1], target_diameter)
                         if small and not back_large_circle and tilt_deg < 70. - 1e-9:
                             low = tuple(2*c-h for c,h in zip(position2, edge))
-                            self.a2_low_pick = (side, low, fixed_orientation, hover_height, depth)
+                            # Rotate the projected high radius and jaw axis together about world Z.
+                            half = math.sqrt(.5)
+                            lateral_q = quaternion_multiply((0., 0., half, half), fixed_orientation)
+                            axis = rotate_vector(lateral_q, (1., 0., 0.))
+                            settings = (hover_height, depth, edge[2] + hover_height)
+                            self.a2_pick_alternatives = [('low', low, fixed_orientation, *settings)]
+                            for name, sign in (('side_plus', 1), ('side_minus', -1)):
+                                point = tuple(c + sign * target_diameter * .5 * d
+                                              for c, d in zip(position2, axis))
+                                self.a2_pick_alternatives.append((name, point, lateral_q, *settings))
                     hover = (*edge[:2], edge[2] + hover_height)
                     down = (*edge[:2], edge[2] - depth)
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
@@ -3771,7 +3789,10 @@ class VisionTargets(Node):
         if self.yaw_candidates is None:
             if (not self.restore_mode and (self.target_index == 1 or
                     (getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3') and self.target_index > 1))):
-                self.yaw_candidates = [self.position1_solution]
+                if getattr(self, 'a2_low_crossing', False):
+                    self.yaw_candidates = [(0., orientation)]
+                else:
+                    self.yaw_candidates = [self.position1_solution]
             elif (not self.restore_mode and getattr(self, 'pick_opening', None)
                   and self.allow_tool_z_rotation):
                 self.yaw_candidates = radial_pick_candidates(orientation)

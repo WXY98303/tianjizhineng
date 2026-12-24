@@ -315,7 +315,7 @@ def test_a2_back_circle_switch_by_axis_tilt(monkeypatch, side, label, angle, dia
     s.queue = json.dumps(data).encode()
     node.tick(s)
     plan = next(info for event, info in reports if event == 'adjust_pick_planned')
-    assert (s.a2_low_pick is not None) == (min(angle,180-angle) < 70.)
+    assert (s.a2_pick_alternatives is not None) == (min(angle,180-angle) < 70.)
     assert plan['flow'] == 'A2' and plan['diameter_m'] == diameter
     center = data['position2']
     expected_z = center['z'] + diameter / 2 * abs(math.sin(math.radians(angle)))
@@ -350,7 +350,7 @@ def test_a3_back_circle_stays_small_at_90_degrees(monkeypatch):
 @pytest.mark.parametrize('side', ['left','right'])
 @pytest.mark.parametrize('stage', [0,1])
 @pytest.mark.parametrize('label', ['有遮挡背面','无遮挡背面'])
-def test_a2_back_low_once(monkeypatch,side,stage,label):
+def test_a2_back_four_edges(monkeypatch,side,stage,label):
     node,s,sent,reports=make_scene(monkeypatch,side,second=True)
     s.grasp_process='grasp'
     s.queue=payload(side,label,tilt=60.)
@@ -390,5 +390,49 @@ def test_a2_back_low_once(monkeypatch,side,stage,label):
     else:
         assert sent[-1][0]==side+'_ptp'
     reject('low')
+    center = plan['center_m']
+    dx, dy, _ = plan['jaw_axis_xyz']
+    for name, sign in [('side_plus', 1), ('side_minus', -1)]:
+        assert reports[-1][0] == f'a2_back_{name}_fallback'
+        x, y, z = center
+        point = (x-sign*.04*dy, y+sign*.04*dx, z)
+        assert reports[-1][1]['edge_m'] == pytest.approx(point)
+        assert s.targets[-1][3] == pytest.approx((*point[:2], z-.005))
+        assert rotate_vector(s.targets[0][2], (1.,0.,0.)) == pytest.approx((-dy,dx,0.))
+        assert s.target_index == stage and not s.post_grasp_targets
+        node.send_next(s)
+        if stage:
+            assert s.yaw_candidates[0][1] == s.targets[0][2]
+        reject(name)
     assert s.post_grasp_targets[0][0]==side+'_ik_recovery_pre'
     assert s.ik_recovery_wait_state=='awaiting_second_target'
+
+
+def test_a2_direct_low_hover_lifts_before_side_crossing(monkeypatch):
+    node, s, sent, reports = make_scene(monkeypatch, 'left', second=True)
+    s.grasp_process = 'grasp'
+    s.queue = payload('left', '无遮挡背面', tilt=60.)
+    node.tick(s)
+    high_z = s.targets[0][3][2]
+    _, low, q, height, *_ = s.a2_pick_alternatives.pop(0)
+    s.position1_tip = (*low[:2], low[2]+height)
+    s.position1_solution = (0., q)
+    s.pick_open_id = 42
+    s.state = 'waiting'
+    s.target_index = 1
+    s.saw_motion = False
+    s.yaw_candidates = [s.position1_solution]
+    s.yaw_index = 0
+    node.on_control_status(s, NS(data=json.dumps(dict(state='rejected', task_id='low',
+        reason='arm0 IK failed: -1010'))))
+    lift, cross, down = s.targets
+    assert lift[3] == pytest.approx((*low[:2], high_z))
+    assert cross[3] == pytest.approx((*down[3][:2], high_z))
+    for task, target in [('lift', lift), ('cross', cross)]:
+        node.send_next(s)
+        assert s.yaw_candidates[0][1] == target[2]
+        node.on_control_status(s, NS(data=json.dumps(dict(state='completed', task_id=task))))
+        assert s.position1_tip == target[3] and s.pick_open_id == 42
+    node.send_next(s)
+    assert s.yaw_candidates[0][1] == cross[2]
+    assert s.targets == [down] and not s.a2_low_crossing
