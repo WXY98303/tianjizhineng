@@ -5,7 +5,7 @@ uint8 DISABLE=3
 uint8 CLEAR=4
 uint8 SET_CURRENT_THRESHOLD=5
 uint8 TORQUE_GRIP=6
-# TORQUE_GRIP only: stop torque on timeout and allow an empty cycle to complete.
+# TORQUE_GRIP only: allow unconfirmed completion while retaining holding torque until release.
 bool allow_empty
 uint8 action
 float64 position_m

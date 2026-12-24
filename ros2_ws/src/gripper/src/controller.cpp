@@ -44,11 +44,14 @@ void Controller::update_grip(const HardwareState& s) {
     if (!s.enabled) throw std::runtime_error("torque gripper disabled");
     if (grip_ == Grip::Empty) return;
     if ((grip_ == Grip::Approach || grip_ == Grip::Ramp) &&
-        std::chrono::duration<double>(now - started_).count() >= grip_timeout_s_) {
-        hardware_->torque(0);
-        if (!allow_empty_) throw std::runtime_error("torque current threshold not confirmed before timeout");
+        std::chrono::duration<double>(now - started_).count() >= grip_timeout_s_ &&
+        (!allow_empty_ || output_ == holding_)) {
+        if (!allow_empty_) {
+            hardware_->torque(0);
+            throw std::runtime_error("torque current threshold not confirmed before timeout");
+        }
         grip_ = Grip::Empty;
-        std::cerr << "[GRIPPER] empty torque cycle motor_id=" << motor_id_
+        std::cerr << "[GRIPPER] unconfirmed torque hold motor_id=" << motor_id_
                   << " command_id=" << last_command_id_ << " current_a=" << s.motor_current_a
                   << " threshold_a=" << current_threshold_a_ << '\n';
         return;
@@ -56,7 +59,7 @@ void Controller::update_grip(const HardwareState& s) {
     const bool loaded = std::abs(s.motor_current_a) >= current_threshold_a_;
     if (grip_ == Grip::Approach) {
         settled_ = loaded ? settled_ + 1 : 0;
-        if (settled_ < 3) return;
+        if (!allow_empty_ && settled_ < 3) return;
         ramp_ = now;
         grip_ = Grip::Ramp;
     }
@@ -68,16 +71,19 @@ void Controller::update_grip(const HardwareState& s) {
         std::cerr << "[GRIPPER] torque current hold lost motor_id=" << motor_id_
                   << " command_id=" << last_command_id_ << " current_a=" << s.motor_current_a
                   << " threshold_a=" << current_threshold_a_ << '\n';
-        // A2/A3 do not require contact. End their empty cycle without further closing.
+        // A2/A3 retain holding torque until their explicit release command.
         if (allow_empty_) {
-            hardware_->torque(0);
             grip_ = Grip::Empty;
         }
         return;
     }
     if (grip_ == Grip::Ramp) {
-        if (!loaded) return;
+        if (!allow_empty_ && !loaded) return;
         if (output_ == holding_) {
+            if (allow_empty_) {
+                settled_ = loaded ? settled_ + 1 : 0;
+                if (settled_ < 3) return;
+            }
             grip_ = Grip::Holding;
             settled_ = 0;
             std::cerr << "[GRIPPER] torque current hold motor_id=" << motor_id_

@@ -312,7 +312,7 @@ int main() {
         {
             auto fake = std::make_unique<Fake>();
             auto* hw = fake.get();
-            Controller c(std::move(fake), 2., 1, 15., 30., .02);
+            Controller c(std::move(fake), 2., 1, 15., 30., .65);
             c.init(true);
             check(c.command({Action::Enable}).accepted, "enable empty torque");
             Command close{Action::TorqueGrip, 0., .01f, 55};
@@ -322,16 +322,19 @@ int main() {
             hw->state.motor_speed_rad_s = 10.;
             hw->state.motor_current_a = 1.;
             check(!c.sample().torque_cycle_completed, "below threshold confirmed contact");
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            for (int i = 0; i < 7; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(105));
+                c.sample();
+            }
             auto f = c.sample();
             check(f.valid && f.enabled && f.target_active && f.torque_cycle_completed &&
-                  !f.torque_holding && hw->output == 0 && hw->moves == 0 && hw->holds == 0,
-                  "empty cycle did not stop torque without position command");
-            check(c.command({Action::Move, .04}).accepted && c.sample().at_target,
+                  !f.torque_holding && hw->output == 30 && hw->moves == 0 && hw->holds == 0,
+                  "unconfirmed cycle did not retain holding torque");
+            check(c.command({Action::Move, .04}).accepted && c.sample().at_target && hw->output == 0,
                   "release from uncalibrated reported position");
             close.allow_empty = false;
             check(c.command(close).accepted, "helper torque command");
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            std::this_thread::sleep_for(std::chrono::milliseconds(660));
             check(!c.sample().valid && !hw->state.enabled && hw->output == 0,
                   "helper falsely accepted empty grip");
         }
