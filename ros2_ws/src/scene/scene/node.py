@@ -915,7 +915,6 @@ class VisionTargets(Node):
             self.pick_hold_id = message.command_id
             self.post_grasp_targets = [
                 (f'{side}_pick_lift', 'cartesian', None, None),
-                ('body_pick_raise', 'body_pose', .050, None),
                 (f'{side}_pick_release', 'gripper', self.pick_opening, None),
                 (f'{side}_pick_pre', 'joints', self.arm_positions['pre', side], None),
                 VisionTargets.photo_target(self, 'a2_body_photo_restore'),
@@ -1109,7 +1108,7 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
-        if step.endswith('_pick_lift') or step == 'body_pick_raise':
+        if step.endswith('_pick_lift'):
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id):
@@ -1130,7 +1129,8 @@ class VisionTargets(Node):
                 self.report('rejected', reason=f'Missing fresh pose at {step}')
                 return False
             pos = current.pose.position
-            target = (pos.x, pos.y, pos.z + .050)
+            dx, dy, dz = self.pick_lift_offset
+            target = (pos.x + dx, pos.y + dy, pos.z + dz)
             orientation = tuple(getattr(current.pose.orientation, axis) for axis in 'xyzw')
         if mode == 'gripper':
             return self.send_gripper(side, target, step)
@@ -1147,12 +1147,9 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
-        if step in ('grasp_home_lift', 'occluded_body_lift', 'body_pick_raise'):
+        if step in ('grasp_home_lift', 'occluded_body_lift'):
             try:
                 target, orientation = VisionTargets.body_lift_pose(self, target)
-                if step == 'body_pick_raise':
-                    center_y = .050 if self.pick_side == 'right' else -.050
-                    target = (target[0], target[1] + center_y, target[2])
             except ValueError as exc:
                 self.post_grasp_targets.clear()
                 self.state = 'fault'
@@ -3222,6 +3219,10 @@ class VisionTargets(Node):
                         self.a2_y_constraint['mode'] = 'a3_pick_tip_only'
                     small = label in ('无遮挡背面', '有遮挡背面')
                     self.pick_side = side
+                    raw_x, raw_y = range_position[:2]
+                    dx = .10 if raw_x < .50 else -.10 if raw_x > .80 else 0.
+                    dy = ((.10 if side == 'left' else -.10) if -.05 <= raw_y <= .05 else 0.)
+                    self.pick_lift_offset = (dx, dy, .050)
                     hover_height, depth, self.pick_opening = pick_settings(self, flow, small)
                     if not is_a3:
                         target_diameter = (getattr(self, 'a2_back_diameter_m', .080) if small else
@@ -3234,7 +3235,7 @@ class VisionTargets(Node):
                                 label=label, diameter_m=target_diameter,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
                                 jaw_axis_xyz=rotate_vector(fixed_orientation, (1., 0., 0.)),
-                                lift_m=.050, body_lift_m=.050, reset_with_pre=True)
+                                lift_m=.050, arm_offset_m=self.pick_lift_offset, body_lift_m=0., reset_with_pre=True)
                 elif is_a3:
                     start = (edge if label == '无遮挡背面' else
                         high_side_inset(position2, parsed[0][1],

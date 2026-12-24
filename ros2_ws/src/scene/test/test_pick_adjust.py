@@ -40,13 +40,6 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
     assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
     opens = []
     for task in range(40):
-        if s.post_grasp_targets and s.post_grasp_targets[0][0] == 'body_pick_raise':
-            if outcome == 'lost' and s.state == 'next':
-                msg.torque_holding = msg.target_active = False
-                msg.position_m = .034976
-                node.on_gripper_state(s, side, msg)
-            pose = NS(position=NS(x=.15, y=-.02, z=.60), orientation=NS(x=0., y=.6, z=0., w=.8))
-            s.body_pose_feedback = (NS(pose=pose), time.monotonic())
         if s.state == 'waiting' and s.gripper_pending:
             assert [item[0] for item in sent[-2:]] == [side + '_joints', side + '_gripper']
             assert sent[-1][1].position_m == 0.
@@ -83,11 +76,15 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
             if step.endswith('_pick_reset') and not back:
                 assert s.state == 'waiting'
         else:
+            if outcome == 'lost' and s.state == 'next' and s.post_grasp_targets and s.post_grasp_targets[0][0].endswith('_pick_lift'):
+                msg.torque_holding = msg.target_active = False
+                msg.position_m = .034976
+                node.on_gripper_state(s, side, msg)
             advance(node, s, task)
         if s.grasp_photo_ready:
             break
     if outcome == 'lost':
-        assert any(event == 'pick_continue_without_hold' and info['step'] == 'body_pick_raise'
+        assert any(event == 'pick_continue_without_hold' and info['step'] == side + '_pick_lift'
                    for event, info in reports)
     assert opens == [width, 0., width, 0.]
     assert s.grasp_photo_ready and s.state == 'awaiting_second_target'
@@ -95,12 +92,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
     names = [item[0] for item in sent]
     line = 'line' if outside else side + '_pose'
     assert names == ([side + '_joints', line] if outside else [side + '_ptp']) + [
-        side + '_gripper', line, side + '_gripper', line, 'body_pose', side + '_gripper',
+        side + '_gripper', line, side + '_gripper', line, side + '_gripper',
         side + '_joints', side + '_gripper', 'body_pose', 'mqtt']
-    body = sent[-6][1].pose
-    assert (body.position.x, body.position.y, body.position.z) == pytest.approx((.15, -.02 + (.05 if side == 'right' else -.05), .65))
-    assert (body.orientation.y, body.orientation.w) == pytest.approx((.6, .8))
-    lift = sent[-7][1]
+    lift = sent[-6][1]
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
     approach, descent = (sent[1][1], sent[3][1]) if outside else (sent[0][1], sent[2][1])
     def orientation(msg):
@@ -205,7 +199,7 @@ def test_empty_pick_still_requires_healthy_current_command(monkeypatch, problem)
     node, s, _, _ = make_scene(monkeypatch, 'right', second=True)
     s.pick_side, s.pick_opening, s.pick_hold_id = 'right', .04, 42
     s.get_clock = lambda: NS(now=lambda: NS(nanoseconds=10**9))
-    s.post_grasp_targets = [('body_pick_raise', 'body_pose', .05, None)]
+    s.post_grasp_targets = [('right_pick_lift', 'cartesian', None, None)]
     node.on_gripper_state(s, 'right', NS(
         stamp=NS(sec=int(problem != 'stale'), nanosec=0),
         valid=problem != 'invalid', enabled=problem != 'disabled',
@@ -213,3 +207,17 @@ def test_empty_pick_still_requires_healthy_current_command(monkeypatch, problem)
         command_id=43 if problem == 'wrong_id' else 42))
     assert not node.send_post_grasp_next(s)
     assert s.state == 'fault' and not s.post_grasp_targets
+
+
+@pytest.mark.parametrize('raw_x,expected_x', [(.49, .10), (.50, 0.), (.70, 0.), (.80, 0.), (.81, -.10)])
+@pytest.mark.parametrize('raw_y', [-.051, -.05, 0., .05, .051])
+def test_pick_offset_uses_original_position2_boundaries(monkeypatch, raw_x, expected_x, raw_y):
+    node, s, sent, _ = make_scene(monkeypatch, 'left')
+    s.grasp_process = 'grasp'
+    s.central_grasp_y_min_m, s.central_grasp_y_max_m = 1., -1.
+    data = json.loads(payload('left'))
+    data['position2'].update(x=raw_x, y=raw_y)
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    expected_y = (.10 if s.pick_side == 'left' else -.10) if abs(raw_y) <= .05 else 0.
+    assert s.pick_lift_offset == pytest.approx((expected_x, expected_y, .05))
