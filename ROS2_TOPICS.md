@@ -391,6 +391,8 @@ scene在接近、进给、姿态重试及回退中保留同一position2_y_m；co
 
 `/gento_control/{left,right}/target_pose_a1_ranked` 使用 `std_msgs/msg/String` JSON：`frame_id=body_base`、`stamp={sec,nanosec}`、`position=[x,y,z]`（法兰m）、`orientation=[x,y,z,w]`（原始基准姿态）、`tool_tip_offset_z_m`、`constrained`（显式布尔值）、`candidates=[{yaw_deg,orientation},...]`。候选数量1～24，必须保持原始局部+Z且与yaw_deg一致；constrained=true时还必须有原始position2_y_m，并同时启用现有肘部3cm动态偏移与尖端不越原始position2.y限制。
 
+A1 携带 a1_position2_tip（body_base 米）时选姿预检查接近和进给两段。单臂直线成功后 completed 可带 reverse_feed_id（进给任务 ID）。A1 夹取后向同侧 target_pose_a1_ranked 发仅含 frame_id、stamp、reverse_feed_id 的 JSON，按原进给采样倒序回退，沿用原约束。仅允许同会话同臂上一条成功直线，接受下一条运动命令时缓存失效。
+
 选中结果随control的running/completed状态返回a1_choice；/gento_control/plan的plan_info还记录a1_candidates逐项评分/拒绝原因、a1_search_complete及原有约束诊断。未选中的候选只做只读规划，不发送运动命令。
 
 2026-12-09本次部署核对：工具尖端2cm约束、A1接近轨迹候选评分和完整工件相对变换均已同步到tianji，远端6包构建成功，安装模块只读验证通过。该次部署采用完整XYZ；后续高度回归修正恢复交接局部Z标定，修正尚未部署；未启动机器人、未发送运动命令、未做实机验证。

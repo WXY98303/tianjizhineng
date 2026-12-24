@@ -159,6 +159,16 @@ class Control(Node):
         try:
             from .elbow import limit_y, validate_tool_offset, constraint_reference
             data = json.loads(message.data)
+            if kind == 'a1_ranked' and 'reverse_feed_id' in data:
+                if (set(data) != {'frame_id', 'stamp', 'reverse_feed_id'}
+                        or not isinstance(data['reverse_feed_id'], str) or not data['reverse_feed_id']):
+                    raise ValueError('Expected only frame, stamp and completed feed ID')
+                header = PoseStamped().header
+                header.frame_id = data['frame_id']
+                header.stamp.sec = data['stamp']['sec']
+                header.stamp.nanosec = data['stamp']['nanosec']
+                self.submit('a1_reverse', arm, SimpleNamespace(header=header, feed_id=data['reverse_feed_id']))
+                return
             constrained = kind != 'a1_ranked' or data.get('constrained') is True
             if kind == 'a1_ranked' and type(data.get('constrained')) is not bool:
                 raise ValueError('A1 ranking requires explicit constrained boolean')
@@ -224,6 +234,9 @@ class Control(Node):
                 if getattr(self, 'connection_lost', False) and getattr(self, 'saved_task', None):
                     raise ValueError('Interrupted task retained; reconnect before sending another target')
                 self.command_received_ns = received_ns
+                if kind == 'a1_reverse':
+                    msg.feed = getattr(self, 'last_line', None)
+                self.last_line = None
                 self.busy=True
                 self.cancel.clear()
                 self.task_id=uuid.uuid4().hex
@@ -275,7 +288,13 @@ class Control(Node):
                 f'cartesian_retime task={self.task_id} {json.dumps(event)}')
             lines=[]
             goals=snapshot['matrices']
-            if kind=='rotate_tcp':
+            if kind == 'a1_reverse':
+                from .a1_ranking import reverse_feed
+                if msg.header.frame_id != snapshot['config']['body_frame'] or snapshot['objects'][2]['state'] not in (0,1):
+                    raise ValueError('A1 reverse requires stationary body in body frame')
+                plans, goals, info = reverse_feed(planner, arm, msg.feed_id, msg.feed)
+                lines = [arm]
+            elif kind=='rotate_tcp':
                 expected=snapshot['config']['body_frame']
                 if msg.header.frame_id!=expected:
                     raise ValueError(f'Expected frame {expected}')
@@ -462,6 +481,13 @@ class Control(Node):
                         and refusal.get('execution_started') is False):
                     return True
             if result.success:
+                if kind in ('pose', 'pose_elbow') and list(plans) == [arm]:
+                    constraint = ((msg.elbow_position2_y_m, msg.tool_tip_offset_z_m, getattr(msg, 'y_constraint', None))
+                                  if kind == 'pose_elbow' else None)
+                    self.last_line = (self.task_id, arm, snapshot['session_id'], snapshot['body'],
+                                      planner.cartesian_rate_limits[arm], snapshot['matrices'][arm],
+                                      plans[arm], constraint)
+                    choice_details['reverse_feed_id'] = self.task_id
                 self.saved_task=None
                 self.connection_lost=False
             elif 'disconnected' in result.message.lower():

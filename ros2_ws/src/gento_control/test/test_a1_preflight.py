@@ -42,24 +42,23 @@ def test_preflight_uses_successive_fk_and_returns_only_approach(arm):
     assert p.snapshot==original
     assert plans[arm][0]==[0.]*7
     assert plans[arm][-1][0]==1. and goal==candidates[0]['matrix']
-    assert [segment['segment'] for segment in info['a1_choice']['preflight_segments']]==['feed','retreat']
+    assert [segment['segment'] for segment in info['a1_choice']['preflight_segments']]==['feed']
     fk=[d['joints'][arm][0] for op,d in calls if op=='fk']
-    assert fk==[1.,2.,2.,3.]
+    assert fk==[1.,2.]
     # No candidate's preflight reference leaks into the next approach.
     assert all(d['reference']==[0.]*7 for op,d in calls if op=='ik_endpoint')
 
 
 @pytest.mark.parametrize('arm',[0,1])
-@pytest.mark.parametrize('stage',['feed','retreat'])
-def test_feasible_approach_loses_if_feed_or_retreat_fails(arm,stage):
+def test_feasible_approach_loses_if_feed_fails(arm):
     def reject(data):
         x=data['matrices'][arm][0][3]
-        if 1.<x<2. and (stage=='feed' or data['starts'][arm][0]>x):
+        if 1.<x<2.:
             raise ValueError('IK tool-tip Y constraint violated')
     p,candidates,_=make_planner(arm,reject)
     plans,_,info=rank_candidates(p,arm,candidates)
     assert plans[arm][-1][0]==2.
-    assert 'A1 preflight '+stage in info['a1_candidates'][0]['rejected']
+    assert 'A1 preflight feed' in info['a1_candidates'][0]['rejected']
     assert p.snapshot['joints'][arm]==[0.]*7
 
 
@@ -71,3 +70,30 @@ def test_all_downstream_failures_return_no_approach_and_restore_snapshot(arm):
     with pytest.raises(ValueError,match='No feasible A1 orientation'):
         rank_candidates(p,arm,candidates)
     assert p.snapshot is original
+
+
+@pytest.mark.parametrize('arm',[0,1])
+def test_reverse_uses_completed_feed_without_ik(arm):
+    from gento_control.a1_ranking import reverse_feed
+    p, candidates, calls = make_planner(arm)
+    p.snapshot.update(session_id='session', body=[0.]*6)
+    start = p.snapshot['matrices'][arm]
+    plans, goals, _ = p.cartesian(arm, candidates[0]['matrix'])
+    path = plans[arm]
+    p.snapshot['joints'][arm] = path[-1][:]
+    p.snapshot['matrices'] = goals
+    feed = ('task', arm, 'session', [0.]*6, p.cartesian_rate_limits[arm], start, path, None)
+    calls.clear()
+    back, targets, _ = reverse_feed(p, arm, 'task', feed)
+    assert back[arm] == path[::-1] and targets[arm] == start and not calls
+    for invalid in (None, ('old', *feed[1:]), ('task', 1-arm, *feed[2:]),
+                    ('task', arm, 'old', *feed[3:])):
+        with pytest.raises(ValueError, match='mismatch'):
+            reverse_feed(p, arm, 'task', invalid)
+    p.snapshot['body'][0] = 1.
+    with pytest.raises(ValueError, match='Body moved'):
+        reverse_feed(p, arm, 'task', feed)
+    p.snapshot['body'][0] = 0.
+    p.snapshot['joints'][arm][0] += 1.
+    with pytest.raises(ValueError, match='Arm moved'):
+        reverse_feed(p, arm, 'task', feed)

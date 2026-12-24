@@ -4,33 +4,48 @@ import time
 import copy
 
 
-def preflight_grasp(planner, arm, approach, position1, position2):
-    """Plan feed/retreat from successive virtual endpoints without moving hardware."""
+def preflight_grasp(planner, arm, approach, position2):
+    """Check only the feed from the virtual approach endpoint."""
     original = planner.snapshot
-    segments = []
     try:
         planner.snapshot = copy.deepcopy(original)
-        previous = approach
-        for name, target in (('feed', position2), ('retreat', position1)):
-            planner.check_cancel()
-            if previous.get(arm):
-                planner.snapshot['joints'][arm] = list(previous[arm][-1])
-            # FK, rather than the requested pose, defines the next segment's start.
-            planner.snapshot['matrices'] = planner.rpc('fk', {'joints': planner.snapshot['joints']})
-            try:
-                plans, _, info = planner.cartesian(arm, target)
-                planner.validate_elbow(plans)
-            except ValueError as exc:
-                raise ValueError(f'A1 preflight {name}: {exc}') from exc
-            path = plans.get(arm, [planner.snapshot['joints'][arm]])
-            score_path(path, planner.snapshot['joints'][arm], planner.limits[arm],
-                       checkpoint=planner.check_cancel)
-            segments.append({'segment': name, 'sample_count': len(path),
-                             'planned_duration_s': info['planned_duration_s']})
-            previous = plans
+        planner.check_cancel()
+        if approach.get(arm):
+            planner.snapshot['joints'][arm] = list(approach[arm][-1])
+        planner.snapshot['matrices'] = planner.rpc('fk', {'joints': planner.snapshot['joints']})
+        try:
+            plans, _, info = planner.cartesian(arm, position2)
+            planner.validate_elbow(plans)
+        except ValueError as exc:
+            raise ValueError(f'A1 preflight feed: {exc}') from exc
+        start = planner.snapshot['joints'][arm]
+        path = plans.get(arm, [start])
+        score_path(path, start, planner.limits[arm], checkpoint=planner.check_cancel)
+        return [{'segment': 'feed', 'sample_count': len(path),
+                 'planned_duration_s': info['planned_duration_s']}]
     finally:
         planner.snapshot = original
-    return segments
+
+
+def reverse_feed(planner, arm, task_id, feed):
+    """Replay only the immediately preceding successful line, in reverse."""
+    snapshot = planner.snapshot
+    if not feed or (task_id, arm, snapshot['session_id']) != feed[:3]:
+        raise ValueError('A1 feed task, arm or session mismatch')
+    _, _, _, body, rates, start, path, constraint = feed
+    if max(abs(a-b) for a,b in zip(body, snapshot['body'])) > .2:
+        raise ValueError('Body moved since A1 feed')
+    if max(abs(a-b) for a,b in zip(path[-1], snapshot['joints'][arm])) > .2:
+        raise ValueError('Arm moved since A1 feed')
+    if rates != planner.cartesian_rate_limits[arm]:
+        raise ValueError('Controller limits changed since A1 feed')
+    if constraint is not None:
+        planner.configure_elbow(arm, *constraint)
+    reverse = path[::-1]
+    score_path(reverse, snapshot['joints'][arm], planner.limits[arm], checkpoint=planner.check_cancel)
+    goals = list(snapshot['matrices'])
+    goals[arm] = start
+    return {arm: reverse}, goals, {'path_type': 'a1_reverse_feed', 'feed_task_id': task_id}
 
 
 def validate_candidates(pose, candidates):
@@ -111,7 +126,7 @@ def rank_candidates(planner, arm, candidates, max_seconds=45.):
                                model,planner.elbow_position2_y_m,planner.tool_tip_offset_z_m,planner.check_cancel,
                                geometry_samples=geometry_samples if model is not None else None)
             if 'position2_matrix' in candidate:
-                segments = preflight_grasp(planner, arm, plans, candidate['matrix'], candidate['position2_matrix'])
+                segments = preflight_grasp(planner, arm, plans, candidate['position2_matrix'])
                 metrics = {**metrics, 'preflight_segments': segments}
             key=(metrics['score'],abs(candidate['yaw_deg']),candidate['yaw_deg'])
             summary={'yaw_deg':candidate['yaw_deg'],**metrics}

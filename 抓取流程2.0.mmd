@@ -176,10 +176,10 @@ flowchart TD
         A2_J6["A2/A3准备：position2.Y在默认±0.10m内才转J6<br/>左−0.5 / 右+0.5rad，其他五轴保持反馈<br/>X平移用position2.X，先完成第二件Y范围检查"]
         A2_OPEN["圆心为position2，高侧水平外10mm，起点S.Z=真实高侧边沿Z−15mm，可配a3_high_side_drop_m<br/>夹爪闭合0mm并等到位，保留工具补偿<br/>a2_rank_candidates=true且允许绕Z：仅首段到悬停点比较最多24个完整PTP方案<br/>优先首段累计关节变化较小者；后七段不评分，锁定朝向逐段求解校验<br/>初始工具+Z朝body_base−Z，MQTT局部X投影定水平朝向"]
         FLANGE_GOAL["把工件尖端目标换算为法兰目标<br/>默认工具局部 +Z 偏移 0.20 m<br/>position1 / position2 均使用本次同一只手臂"]
-        MOVE_P1["A1：a1_rank_candidates默认true<br/>最多24个局部Z候选先做接近PTP/进给直线/回退直线预检查<br/>各段从上一段规划终点关节角经FK起步，逐段硬约束校验<br/>按关节变化/限位/已启用Y边界余量评分，只执行最优已验证轨迹<br/>45秒候选间搜索预算，三段均通过才评分；成功角度回传并锁定<br/>未执行且全候选失败：保持预备位发no，继续原等待阶段<br/>仅Y越界例外走专用肘部约束话题"]
+        MOVE_P1["A1：a1_rank_candidates默认true<br/>最多24个局部Z候选先做接近PTP/进给直线预检查，回退倒放成功进给轨迹<br/>各段从上一段规划终点关节角经FK起步，逐段硬约束校验<br/>按关节变化/限位/已启用Y边界余量评分，只执行最优已验证轨迹<br/>45秒候选间搜索预算，两段均通过才评分；成功角度回传并锁定<br/>未执行且全候选失败：手臂在pre，躯干回拍照位完成后发no，继续原等待阶段<br/>仅Y越界例外走专用肘部约束话题"]
         P1_RESULT{"position1 运动结果？"}
         P1_RETRY{"A1首段：尚未运动且可重试IK/限位拒绝？<br/>且仍有局部Z旋转候选？"}
-        P1_ROTATE["关闭评分时依次尝试局部Z旋转候选<br/>开启评分时预检查剩余候选的接近/进给/回退三段轨迹<br/>保留工具偏移，重新PTP到position1<br/>仅Y越界例外每次仍检查肘部和工具尖端约束"]
+        P1_ROTATE["关闭评分时依次尝试局部Z旋转候选<br/>开启评分时预检查剩余候选的接近/进给两段轨迹<br/>保留工具偏移，重新PTP到position1<br/>仅Y越界例外每次仍检查肘部和工具尖端约束"]
         SAVE_P1["保存成功的 position1 法兰目标、姿态与工具 Z 角<br/>回退时使用该目标，不重新计算回退点"]
         P2_VALID{"position2 存在且非全零？"}
         NO_P2(["仅 A1 可到达此出口：position1 完成后结束<br/>不发送夹爪命令、不自动附着、不进入完整回退<br/>未取得本轮抓取成功结果"])
@@ -426,7 +426,7 @@ flowchart TD
         END_GATE -- "未通过" --> COMMAND_REJECT
         PAYLOAD_GATE -- "无效或控制忙" --> ERROR
         FLOW_A2 -- "缺失 / 全零 position2" --> ERROR
-        P1_RETRY -- "三段预检查失败且尚未接近：保持预备位发no" --> A1_PREFLIGHT_NO["保留持件/第一或第二件等待阶段<br/>开放拍照门，等待合法目标"]
+        P1_RETRY -- "两段预检查失败且尚未接近：手臂在pre，躯干回拍照位完成后发no" --> A1_PREFLIGHT_NO["保留持件/第一或第二件等待阶段<br/>开放拍照门，等待合法目标"]
         P1_RETRY -- "其他规划拒绝且候选耗尽 / 执行前SDK=-12或Y约束拒绝" --> IK_RECOVER
         IK_RECOVER["操作臂pre→躯干回body_photo<br/>不增加J4，恢复完成向waitingforphoto发送非retained纯文本no并开放MQTT收件门控，继续等待合法目标，保留持件计数<br/>恢复完成返回原首/第二件等待阶段"]
         IK_RECOVER -. "恢复失败" .-> ERROR

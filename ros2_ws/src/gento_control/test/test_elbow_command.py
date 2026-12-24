@@ -140,3 +140,15 @@ def test_ranked_a1_position2_is_validated_and_kept_for_preflight(tip):
         assert not errors and submitted[0][2].a1_position2_tip==tip
     else:
         assert not submitted and errors
+
+
+def test_reverse_command_cannot_override_feed_geometry():
+    submitted, errors = [], []
+    node = SimpleNamespace(submit=lambda *args: submitted.append(args),
+                           status=lambda *args, **kwargs: errors.append(kwargs))
+    data = dict(frame_id='body_base', stamp=dict(sec=1, nanosec=0), reverse_feed_id='feed')
+    Control.submit_elbow(node, 'a1_ranked', 1, SimpleNamespace(data=json.dumps(data)))
+    assert submitted[0][:2] == ('a1_reverse', 1) and submitted[0][2].feed_id == 'feed'
+    data['position'] = [0., 0., 0.]
+    Control.submit_elbow(node, 'a1_ranked', 1, SimpleNamespace(data=json.dumps(data)))
+    assert len(submitted) == 1 and len(errors) == 1

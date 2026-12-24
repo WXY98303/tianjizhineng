@@ -1221,7 +1221,12 @@ class VisionTargets(Node):
                         and step in ('retreat', 'left_retreat', 'right_retreat',
                                      'left_occluded_retreat', 'right_occluded_retreat'))
                        or (step.endswith(('_pick_lift', '_pick_translate')) and getattr(self, 'a3_grasp', False)))
-        if constrained:
+        reverse_id = (getattr(self, 'reverse_feed_id', None) if mode == 'cartesian' and
+                      step in ('retreat', 'left_retreat', 'right_retreat',
+                               'left_occluded_retreat', 'right_occluded_retreat') else None)
+        if reverse_id:
+            publisher = self.a1_rank_publishers[side]
+        elif constrained:
             publisher = self.elbow_target_publishers[side]
         if publisher.get_subscription_count() == 0:
             self.post_grasp_targets.clear()
@@ -1246,7 +1251,13 @@ class VisionTargets(Node):
         self.saw_motion = False
         self.sent_at = time.monotonic()
         self.state = 'waiting'
-        if constrained:
+        if reverse_id:
+            stamp = message.header.stamp
+            message = String()
+            message.data = json.dumps(dict(frame_id='body_base', reverse_feed_id=reverse_id,
+                                           stamp=dict(sec=stamp.sec, nanosec=stamp.nanosec)))
+            self.reverse_feed_id = None
+        elif constrained:
             message = VisionTargets.elbow_message(self, message)
         reset = step.endswith('_pick_pre')
         if reset and self.gripper_publishers[side].get_subscription_count() == 0:
@@ -2228,7 +2239,7 @@ class VisionTargets(Node):
                 VisionTargets.sdk_param_get_rejection(reason) or
                 bool(re.search(r'arm[01] (?:elbow|tool-tip) Y constraint failed', reason)))
 
-    def start_ik_recovery(self, side, reason, wait_state=None):
+    def start_ik_recovery(self, side, reason, wait_state=None, already_pre=False):
         self.grasp_target = None
         self.yaw_candidates = None
         self.restore_mode = False
@@ -2247,6 +2258,8 @@ class VisionTargets(Node):
         ]
         self.state = 'next'
         self.next_at = time.monotonic() + .2
+        if already_pre:
+            self.post_grasp_targets.pop(0)
         self.report('ik_recovery_started', arm=side, reason=reason)
 
     def on_control_status(self, message):
@@ -2325,14 +2338,12 @@ class VisionTargets(Node):
                         and getattr(self, 'target_index', None) == 0
                         and status.get('reason', '').startswith('No feasible A1 orientation')):
                     self.last_task_id = task_id
+                    side = self.targets[0][0]
                     self.targets.clear()
-                    self.grasp_target = None
-                    self.yaw_candidates = None
-                    self.state = 'awaiting_second_target' if getattr(self, 'front_grasp_arms', []) else 'idle'
-                    self.grasp_photo_ready = False
-                    if VisionTargets.notify_ignored_target(self):
-                        self.grasp_photo_ready = True
-                        self.report('a1_preflight_rejected', reason=status['reason'], next_state=self.state)
+                    already_pre = not (getattr(self, 'outside_elbow_grasp', False)
+                                       or getattr(self, 'position1_goal', None))
+                    VisionTargets.start_ik_recovery(self, side, status['reason'], already_pre=already_pre)
+                    self.report('a1_preflight_rejected', reason=status['reason'], already_pre=already_pre)
                     return
                 if state == 'rejected' and status.get('reason', '').startswith(('No feasible A1 orientation', 'No feasible A2 orientation')):
                     self.yaw_index = len(self.yaw_candidates)-1
@@ -2812,6 +2823,8 @@ class VisionTargets(Node):
                     self.position1_tip = tip_position
                 elif self.target_index == 2:
                     self.grasp_target = (side, yaw_deg)
+                    if getattr(self, 'grasp_flow', None) == 'A1' and status.get('reverse_feed_id') == task_id:
+                        self.reverse_feed_id = task_id
             self.yaw_candidates = None
             self.yaw_index = 0
             self.state = 'next' if self.targets else 'idle'
@@ -3373,6 +3386,7 @@ class VisionTargets(Node):
             self.target_index = 0
             self.position1_solution = None
             self.position1_goal = None
+            self.reverse_feed_id = None
             self.position1_tip = None
             self.descent_retry_count = 0
             self.grasp_target = None

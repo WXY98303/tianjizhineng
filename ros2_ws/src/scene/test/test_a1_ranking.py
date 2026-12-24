@@ -106,7 +106,7 @@ def test_no_complete_a2_candidate_recovers_without_trying_partial_path(monkeypat
 
 @pytest.mark.parametrize('side',['left','right'])
 @pytest.mark.parametrize('second',[False,True])
-def test_a1_preflight_rejection_sends_no_without_recovery_motion(monkeypatch,side,second):
+def test_a1_preflight_rejection_returns_to_photo_before_no(monkeypatch,side,second):
     node,scene,sent,reports=make_scene(monkeypatch,side,second)
     scene.a1_ranking_pending=True;scene.grasp_flow='A1';scene.saw_motion=False
     scene.target_index=0;scene.yaw_candidates=list(tool_z_rotations((0.,0.,0.,1.)))
@@ -117,11 +117,17 @@ def test_a1_preflight_rejection_sends_no_without_recovery_motion(monkeypatch,sid
         'state':'rejected','task_id':'preflight-failed',
         'reason':'No feasible A1 orientation: A1 preflight feed: IK failed'})))
     assert not scene.targets and not scene.a1_ranking_pending
+    assert scene.state=='next' and not scene.grasp_photo_ready and not sent
+    assert [step[0] for step in scene.post_grasp_targets]==['ik_recovery_body_photo']
+    node.send_post_grasp_next(scene)
+    assert not any(command[0]=='mqtt' for command in sent)
+    node.on_control_status(scene,SimpleNamespace(data=json.dumps({
+        'state':'completed','task_id':'photo-restored'})))
     assert scene.state==('awaiting_second_target' if second else 'idle')
     assert scene.grasp_photo_ready and scene.workpiece_attachments==attachments
     assert not scene.post_grasp_targets
-    assert sent==[('mqtt',('waitingforphoto','no'),{'qos':0,'retain':False})]
-    assert reports[-1][0]=='a1_preflight_rejected'
+    assert sent[-1]==('mqtt',('waitingforphoto','no'),{'qos':0,'retain':False})
+    assert reports[-1][0]=='ik_recovery_completed'
 
 
 def test_a1_preflight_still_runs_when_tool_z_rotation_disabled(monkeypatch):
@@ -135,3 +141,36 @@ def test_a1_preflight_still_runs_when_tool_z_rotation_disabled(monkeypatch):
     node.send_next(scene)
     data=json.loads(sent[-1][1].data)
     assert len(data['candidates'])==1 and data['a1_position2_tip']==[.6,.1,.6]
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('occluded', [True, False])
+def test_a1_retreat_requests_reverse_of_completed_feed(monkeypatch, side, occluded):
+    node, scene, sent, _ = make_scene(monkeypatch, side)
+    scene.a1_rank_publishers = {side: SimpleNamespace(get_subscription_count=lambda: 1,
+        publish=lambda m: sent.append(json.loads(m.data)))}
+    scene.reverse_feed_id = 'completed-feed'
+    step = side + ('_occluded_retreat' if occluded else '_retreat')
+    scene.post_grasp_targets = [(step, 'cartesian', (.6,.1,.5), (0.,0.,0.,1.))]
+    assert node.send_post_grasp_next(scene)
+    assert sent[-1]['reverse_feed_id'] == 'completed-feed'
+    assert scene.reverse_feed_id is None
+
+
+@pytest.mark.parametrize('outside', [True, False])
+def test_a1_failed_rank_away_from_pre_restores_arm_first(monkeypatch, outside):
+    node, scene, sent, _ = make_scene(monkeypatch, 'left')
+    scene.a1_ranking_pending = True
+    scene.grasp_flow = 'A1'
+    scene.saw_motion = False
+    scene.target_index = 0
+    scene.state = 'waiting'
+    scene.outside_elbow_grasp = outside
+    scene.targets = [('left', (.6,.1,.5), (0.,0.,0.,1.), (.6,.1,.7))]*2
+    scene.position1_goal = None if outside else scene.targets[0][:3]
+    node.on_control_status(scene, SimpleNamespace(data=json.dumps({
+        'state':'rejected','task_id':'failed',
+        'reason':'No feasible A1 orientation: A1 preflight feed: IK failed'})))
+    assert not sent
+    assert [step[0] for step in scene.post_grasp_targets] == [
+        'left_ik_recovery_pre', 'ik_recovery_body_photo']
