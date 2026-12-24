@@ -4,8 +4,8 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
-    # grasp 夹后先Z抬升到位、再XY平移，按原始position2判断，阈值包含边界；单位m。
-    # offset为body_base下的有符号位移；0可关闭对应位移，夹后躯干不动。
+    # grasp 夹后先手臂Z抬升，再手臂X平移，最后躯干Y平移，按原始position2判断，阈值包含边界；单位m。
+    # offset为body_base下的有符号位移；0可关闭对应位移，Y offset用于躯干平移，保持躯干X/Z/姿态。
     a2_pick_move_lift_height_m: 0.05
     a2_pick_move_x_near_threshold_m: 0.5
     a2_pick_move_x_far_threshold_m: 0.8
@@ -13,12 +13,12 @@ scene_vision_targets:
     a2_pick_move_x_far_offset_m: -0.1
     a2_pick_move_y_center_min_m: -0.05
     a2_pick_move_y_center_max_m: 0.05
-    a2_pick_move_y_center_left_offset_m: 0.1
-    a2_pick_move_y_center_right_offset_m: -0.1
+    a2_pick_move_y_center_left_offset_m: 0.07
+    a2_pick_move_y_center_right_offset_m: -0.07
     a2_pick_move_y_left_outer_threshold_m: 0.15
     a2_pick_move_y_right_outer_threshold_m: -0.15
-    a2_pick_move_y_left_outer_offset_m: -0.1
-    a2_pick_move_y_right_outer_offset_m: 0.1
+    a2_pick_move_y_left_outer_offset_m: -0.07
+    a2_pick_move_y_right_outer_offset_m: 0.07
     # grasp 正面大圆相对最高边沿的悬停高度和下探深度，单位 m。
     a2_front_pick_hover_height_m: 0.040
     a2_front_pick_depth_m: 0.010

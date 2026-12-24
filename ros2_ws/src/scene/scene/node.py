@@ -916,7 +916,9 @@ class VisionTargets(Node):
             self.post_grasp_targets = [
                 (f'{side}_pick_lift', 'cartesian', None, None),
                 *([(f'{side}_pick_translate', 'cartesian', None, None)]
-                  if any(self.pick_lift_offset[:2]) else []),
+                  if self.pick_lift_offset[0] else []),
+                *([(f'{side}_pick_body_translate', 'body_pose', None, None)]
+                  if self.pick_lift_offset[1] else []),
                 (f'{side}_pick_release', 'gripper', self.pick_opening, None),
                 (f'{side}_pick_pre', 'joints', self.arm_positions['pre', side], None),
                 VisionTargets.photo_target(self, 'a2_body_photo_restore'),
@@ -1110,7 +1112,7 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
-        if step.endswith(('_pick_lift', '_pick_translate')):
+        if step.endswith(('_pick_lift', '_pick_translate', '_pick_body_translate')):
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id):
@@ -1133,7 +1135,7 @@ class VisionTargets(Node):
             pos = current.pose.position
             dx, dy, dz = self.pick_lift_offset
             target = ((pos.x, pos.y, pos.z + dz) if step.endswith('_pick_lift') else
-                      (pos.x + dx, pos.y + dy, pos.z))
+                      (pos.x + dx, pos.y, pos.z))
             orientation = tuple(getattr(current.pose.orientation, axis) for axis in 'xyzw')
         if mode == 'gripper':
             return self.send_gripper(side, target, step)
@@ -1150,6 +1152,15 @@ class VisionTargets(Node):
             target = (flange.pose.position.x, flange.pose.position.y + direction * offset,
                       flange.pose.position.z)
             orientation = tuple(getattr(flange.pose.orientation, axis) for axis in 'xyzw')
+        if step.endswith('_pick_body_translate'):
+            try:
+                target, orientation = VisionTargets.body_lift_pose(self, 0.)
+                target = (target[0], target[1] + self.pick_lift_offset[1], target[2])
+            except ValueError as exc:
+                self.post_grasp_targets.clear()
+                self.state = 'fault'
+                self.report('rejected', reason=str(exc))
+                return False
         if step in ('grasp_home_lift', 'occluded_body_lift'):
             try:
                 target, orientation = VisionTargets.body_lift_pose(self, target)
@@ -3235,7 +3246,10 @@ class VisionTargets(Node):
                                 label=label, diameter_m=target_diameter,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
                                 jaw_axis_xyz=rotate_vector(fixed_orientation, (1., 0., 0.)),
-                                lift_m=self.pick_lift_offset[2], arm_offset_m=self.pick_lift_offset, body_lift_m=0., reset_with_pre=True)
+                                lift_m=self.pick_lift_offset[2],
+                                arm_offset_m=(self.pick_lift_offset[0], 0., self.pick_lift_offset[2]),
+                                body_offset_m=(0., self.pick_lift_offset[1], 0.),
+                                body_lift_m=0., reset_with_pre=True)
                 elif is_a3:
                     start = (edge if label == '无遮挡背面' else
                         high_side_inset(position2, parsed[0][1],

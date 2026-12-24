@@ -11,8 +11,9 @@ from test_a2 import advance, make_scene, payload
 @pytest.mark.parametrize('side', ['left', 'right'])
 @pytest.mark.parametrize('outside', [False, True])
 @pytest.mark.parametrize('back', [False, True])
+@pytest.mark.parametrize('raw_x', [.49, .60, .81])
 @pytest.mark.parametrize('outcome', ['held', 'empty', 'lost'])
-def test_pick_adjust(monkeypatch, side, outside, back, outcome):
+def test_pick_adjust(monkeypatch, side, outside, back, outcome, raw_x):
     node, s, sent, reports = make_scene(monkeypatch, side, second=True)
     height, depth, width = (.030, .005, .040) if back else (.040, .010, .050)
     if outcome == 'empty':
@@ -29,6 +30,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
     s.elbow_target_publishers = {side: NS(get_subscription_count=lambda: 1,
                                           publish=lambda m: sent.append(('line', m)))}
     data = json.loads(payload(side, '无遮挡背面' if back else '无遮挡正面'))
+    data['position2']['x'] = raw_x
     if outside:
         data['position2']['y'] *= 2
     s.queue = json.dumps(data).encode()
@@ -40,6 +42,9 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
     assert all(t[3][1] == pytest.approx(data['position2']['y'] + radius / 2) for t in s.targets)
     opens = []
     for task in range(40):
+        if s.post_grasp_targets and s.post_grasp_targets[0][0].endswith('_pick_body_translate'):
+            s.body_pose_feedback = (NS(pose=NS(position=NS(x=.15, y=-.02, z=.60),
+                orientation=NS(x=0., y=.6, z=0., w=.8))), time.monotonic())
         if s.state == 'waiting' and s.gripper_pending:
             assert [item[0] for item in sent[-2:]] == [side + '_joints', side + '_gripper']
             assert sent[-1][1].position_m == 0.
@@ -101,15 +106,21 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
     names = [item[0] for item in sent]
     line = 'line' if outside else side + '_pose'
     assert names == ([side + '_joints', line] if outside else [side + '_ptp']) + [
-        side + '_gripper', line, side + '_gripper', line, line, side + '_gripper',
+        side + '_gripper', line, side + '_gripper', line,
+        *([line] if raw_x != .60 else []), 'body_pose', side + '_gripper',
         side + '_joints', side + '_gripper', 'body_pose', 'mqtt']
-    lift, translation = sent[-7][1], sent[-6][1]
+    lift = sent[-8][1] if raw_x != .60 else sent[-7][1]
+    body = sent[-6][1].pose
+    assert (body.position.x, body.position.y, body.position.z) == pytest.approx((.15, -.02 + s.pick_lift_offset[1], .60))
+    assert (body.orientation.y, body.orientation.w) == pytest.approx((.6, .8))
     assert (json.loads(lift.data)['position'][2] if outside else lift.pose.position.z) == pytest.approx(.45)
     def xyz(msg):
         return json.loads(msg.data)['position'] if outside else [getattr(msg.pose.position, key) for key in 'xyz']
     assert xyz(lift)[:2] == pytest.approx((.6, .15))
     dx, dy, _ = s.pick_lift_offset
-    assert xyz(translation) == pytest.approx((xyz(lift)[0] + dx, xyz(lift)[1] + dy, xyz(lift)[2]))
+    if dx:
+        translation = sent[-7][1]
+        assert xyz(translation) == pytest.approx((xyz(lift)[0] + dx, xyz(lift)[1], xyz(lift)[2]))
     approach, descent = (sent[1][1], sent[3][1]) if outside else (sent[0][1], sent[2][1])
     def orientation(msg):
         if outside:
@@ -117,7 +128,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
         return [getattr(msg.pose.orientation, axis) for axis in 'xyzw']
 
     if outside:
-        for msg in (approach, descent, lift, translation):
+        for msg in (approach, descent, lift, *([translation] if dx else [])):
             assert json.loads(msg.data)['y_constraint']['mode'] == 'a3_pick_tip_only'
     q = orientation(approach)
     assert orientation(descent) == pytest.approx(q)
@@ -209,7 +220,7 @@ def test_back_pick_from_logged_measurements(monkeypatch, side, label, center, q,
 
 
 @pytest.mark.parametrize('problem', ['stale', 'invalid', 'disabled', 'fault', 'wrong_id'])
-@pytest.mark.parametrize('step', ['right_pick_lift', 'right_pick_translate'])
+@pytest.mark.parametrize('step', ['right_pick_lift', 'right_pick_translate', 'right_pick_body_translate'])
 def test_empty_pick_still_requires_healthy_current_command(monkeypatch, problem, step):
     node, s, _, _ = make_scene(monkeypatch, 'right', second=True)
     s.pick_side, s.pick_opening, s.pick_hold_id = 'right', .04, 42
@@ -234,9 +245,20 @@ def test_pick_offset_uses_original_position2_boundaries(monkeypatch, raw_x, expe
     data['position2'].update(x=raw_x, y=raw_y)
     s.queue = json.dumps(data).encode()
     node.tick(s)
-    expected_y = (.10 if s.pick_side == 'left' else -.10) if abs(raw_y) <= .05 else 0.
+    expected_y = (.07 if s.pick_side == 'left' else -.07) if abs(raw_y) <= .05 else 0.
     if raw_y >= .15 and s.pick_side == 'left':
-        expected_y = -.10
+        expected_y = -.07
     elif raw_y <= -.15 and s.pick_side == 'right':
-        expected_y = .10
+        expected_y = .07
     assert s.pick_lift_offset == pytest.approx((expected_x, expected_y, .05))
+
+
+@pytest.mark.parametrize('missing', [True, False])
+def test_body_pick_translation_requires_fresh_body_pose(monkeypatch, missing):
+    node, s, _, _ = make_scene(monkeypatch, 'left')
+    s.pick_lift_offset, s.pick_hold_id = (0., .07, .05), 42
+    s.pick_feedback = (time.monotonic(), NS(command_id=42, target_active=True, torque_holding=True))
+    s.post_grasp_targets = [('left_pick_body_translate', 'body_pose', None, None)]
+    s.body_pose_feedback = None if missing else (NS(), time.monotonic() - 1.)
+    assert not node.send_post_grasp_next(s)
+    assert s.state == 'fault' and not s.post_grasp_targets

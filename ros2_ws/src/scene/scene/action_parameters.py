@@ -64,12 +64,12 @@ PICK_MOVE_PARAMETERS = {
     'x_far_offset_m': (-0.1, -1.0, 1.0),
     'y_center_min_m': (-0.05, -10.0, 10.0),
     'y_center_max_m': (0.05, -10.0, 10.0),
-    'y_center_left_offset_m': (0.1, -1.0, 1.0),
-    'y_center_right_offset_m': (-0.1, -1.0, 1.0),
+    'y_center_left_offset_m': (0.07, -1.0, 1.0),
+    'y_center_right_offset_m': (-0.07, -1.0, 1.0),
     'y_left_outer_threshold_m': (0.15, -10.0, 10.0),
     'y_right_outer_threshold_m': (-0.15, -10.0, 10.0),
-    'y_left_outer_offset_m': (-0.1, -1.0, 1.0),
-    'y_right_outer_offset_m': (0.1, -1.0, 1.0),
+    'y_left_outer_offset_m': (-0.07, -1.0, 1.0),
+    'y_right_outer_offset_m': (0.07, -1.0, 1.0),
 }
 for flow in ('a2', 'a3'):
     for suffix, bounds in PICK_MOVE_PARAMETERS.items():
