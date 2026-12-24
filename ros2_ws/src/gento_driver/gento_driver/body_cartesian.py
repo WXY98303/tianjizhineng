@@ -104,4 +104,16 @@ def plan_body_line(snapshot, goal, rates, checkpoint):
                          'body_start_matrix':start,'body_target_matrix':goal,
                          'peak_speed_ratio':speed_ratio,
                          'peak_acceleration_ratio':acceleration_ratio}
-    raise ValueError('Body Cartesian speed/acceleration limits could not be met')
+    speed_point, speed_joint = np.unravel_index(
+        np.argmax(np.abs(velocities)/np.asarray(rates['speed'])), velocities.shape)
+    acc_point, acc_joint = np.unravel_index(
+        np.argmax(np.abs(accelerations)/np.asarray(rates['acceleration'])), accelerations.shape)
+    raise ValueError(
+        'Body Cartesian speed/acceleration limits could not be met: '
+        f'attempts=8, sampled_duration_s={steps/FREQUENCY:.3f}; '
+        f'speed joint{speed_joint+1} point={speed_point+1} '
+        f'value={velocities[speed_point,speed_joint]:.6f} deg/s '
+        f'limit={rates["speed"][speed_joint]:.6f} deg/s ratio={speed_ratio:.6f}; '
+        f'acceleration joint{acc_joint+1} point={acc_point} '
+        f'value={accelerations[acc_point,acc_joint]:.6f} deg/s^2 '
+        f'limit={rates["acceleration"][acc_joint]:.6f} deg/s^2 ratio={acceleration_ratio:.6f}')

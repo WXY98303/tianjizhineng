@@ -79,13 +79,13 @@ def test_body_and_head_rate_limits_cache_ratings_and_refresh_ratios(monkeypatch)
     hw, ratios, reads = make_engine(monkeypatch)
     body1 = hw.read_body_rate_limits()
     assert len(reads) == 12
-    assert body1['speed'][0] == pytest.approx(180. * 0.08 * 0.9)
+    assert body1['speed'][0] == pytest.approx(180. * 0.08)
 
     ratios['body']['set'] = {'vel_ratio': 4., 'acc_ratio': 3.}
     body2 = hw.read_body_rate_limits()
     assert len(reads) == 12
-    assert body2['speed'][0] == pytest.approx(180. * 0.04 * 0.9)
-    assert body2['acceleration'][0] == pytest.approx(400. * 0.03 * 0.9)
+    assert body2['speed'][0] == pytest.approx(180. * 0.04)
+    assert body2['acceleration'][0] == pytest.approx(400. * 0.03)
 
     head1 = hw.read_head_rate_limits()
     assert len(reads) == 16
@@ -120,7 +120,7 @@ def test_transient_sdk_minus_12_retries_and_succeeds(monkeypatch):
     assert len(reads) == before
 
     body_caps = hw.read_body_rate_limits()
-    assert body_caps['acceleration'][2] == pytest.approx(400. * 0.06 * 0.9)
+    assert body_caps['acceleration'][2] == pytest.approx(400. * 0.06)
     assert reads.count('R.B.L2.BASIC.AccMax') == 2
 
 

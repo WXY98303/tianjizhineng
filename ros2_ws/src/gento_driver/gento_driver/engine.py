@@ -366,7 +366,7 @@ class Engine:
         return result
 
     def read_body_rate_limits(self):
-        """Read six torso ratings and respect the active POSITION ratios."""
+        """Use the full torso POSITION allowance, bounded by configured caps."""
         self.check_cancel()
         settings = self.robot.get_sg_dict()['body']['set']
         ratios = [float(settings[key]) for key in ('vel_ratio', 'acc_ratio')]
@@ -390,9 +390,9 @@ class Engine:
             if cache is not None:
                 cache['body'] = rated
         return {'vel_ratio': ratios[0], 'acc_ratio': ratios[1],
-                'speed': [min(self.c.body_cartesian_joint_speed, v*min(ratios[0],self.c.body_speed)/100*.9)
+                'speed': [min(self.c.body_cartesian_joint_speed, v*min(ratios[0],self.c.body_speed)/100)
                           for v in rated[0]],
-                'acceleration': [min(self.c.body_cartesian_joint_acc, a*min(ratios[1],self.c.body_acc)/100*.9)
+                'acceleration': [min(self.c.body_cartesian_joint_acc, a*min(ratios[1],self.c.body_acc)/100)
                                  for a in rated[1]]}
 
     def read_head_rate_limits(self):

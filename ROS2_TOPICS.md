@@ -426,3 +426,5 @@ Photo2 右手持件、辅助臂接近前执行 turn_right_j5 时，若当前任�
 - `send_point` 为 SDK 下发，`read_rt` 为实时读取，`arm_sample_and_fk` 含双臂采样校验与正解，`body_fk` 为躯干及双臂基座变换，`head_and_tracking` 为头部及跟踪数据，`read_states_and_sg` 含对象状态和控制器信息读取。其余阶段包括 `checks` 运行检查、`action_feedback` 动作反馈、`serialize` 编码及 `publish` 原始状态发布。
 
 内撑完成条件更新：优先接受电流保持，否则目标27 mm的位置到位也允许继续，须target_active、at_target为真且实际与反馈目标距指令目标均不超过2 mm。抓取、交接、重新内撑及内撑复核共用此规则；辅助外夹仍要求电流保持。
+
+2026-12-24 躯干速度/加速度检查放宽（本地修改，未部署）：躯干统一读限函数取消额外0.9余量，速度=min(body_cartesian_joint_speed, VelMax×min(当前vel_ratio,body_speed)/100)，加速度=min(body_cartesian_joint_acc, AccMax×min(当前acc_ratio,body_acc)/100)。相比原额定比例项最多提高约11.1%，被配置封顶的轴可能不变；不修改实际下发比例和配置封顶，不放宽手臂/头部及关节角限制。躯干直线规划和执行前检查、分段回零共用此函数；8轮时间缩放失败时打印速度/加速度各自峰值轴、点号、实际值、限值和比例。尚未实机验证，不能保证解决原1.63cm前移失败。

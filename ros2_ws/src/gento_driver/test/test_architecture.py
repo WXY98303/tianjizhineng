@@ -1005,8 +1005,8 @@ def test_body_rate_limits_are_independent_of_arm_settings(graph):
         g.driver.c.body_cartesian_joint_speed=20.
         g.driver.c.body_cartesian_joint_acc=25.
         rates=g.hardware.read_body_rate_limits()
-        assert rates['speed']==pytest.approx([4.5]*6)
-        assert rates['acceleration']==pytest.approx([4.5]*6)
+        assert rates['speed']==pytest.approx([5.]*6)
+        assert rates['acceleration']==pytest.approx([5.]*6)
 
 
 def test_partial_ratio_setup_restores_both_arms_without_starting(graph):
