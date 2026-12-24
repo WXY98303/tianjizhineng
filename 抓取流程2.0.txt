@@ -281,3 +281,5 @@ A1抓取回退后的躯干J4避让由a1_body_j4_clearance_rad控制，为相对�
 背面交接进入调姿前，接收臂handover_retreat完成，原持件臂执行handover_return，目标分别使用workpiece_transition.yaml的left_handover_return_joints/right_handover_return_joints。默认J1～J7为[0,0,0,−1.57,0,0,0]rad。只移动已释放工件的原持件臂，完成后接收臂直达left/right_workpiece_transition。首件、放完首件后的剩余件及左右方向共用；关闭调姿的双臂pre与调姿收尾pre保持原流程。
 
 2026-12-24：特殊A1尖端Y边界增加左右对称1cm容差，接近/进给/回退及候选评分共用；肘部3cm和A2/A3高侧2cm规则不变。本次未部署tianji、未实机验证。
+
+A2 grasp 背面（含遮挡）仅在小圆且α严格小于70°时，高侧悬停候选耗尽或下探执行前逆解拒绝，改试一次低侧L=2×position2−H。已到高侧悬停位先回pre，再按背面配置从L上方悬停、张爪、下探。低侧逆解仍失败走原恢复。运行中失败不切换，A3不变。

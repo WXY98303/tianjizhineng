@@ -376,3 +376,5 @@ A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操�
 放置位置补偿：config/place.yaml新增place_left_offset_x/y/z_m、place_right_offset_x/y/z_m（实际为六个独立参数），单位米，当前左臂 X 为 -0.010 m，其余五项为 0，支持正负值并要求有限且在[-1,1]m内。按最终实际放置臂，在body_base下对视觉position1逐轴加偏移，再换算法兰目标；调姿开启时按 installation_xyzw 计算安装方向，悬停/下降/回退共用同一补偿目标，5cm高度差保持，不重复叠加。place_target_received记录raw_workpiece_position、position_offset_m及补偿后workpiece_position。scene.launch.py默认加载并校验该文件，可用place_config_file覆盖路径；修改后重启scene生效。
 
 内撑完成条件更新：优先接受电流保持，否则目标27 mm的位置到位也允许继续，须target_active、at_target为真且实际与反馈目标距指令目标均不超过2 mm。抓取、交接、重新内撑及内撑复核共用此规则；辅助外夹仍要求电流保持。
+
+A2 grasp 背面（含遮挡）仅在小圆且α严格小于70°时，高侧悬停候选耗尽或下探执行前逆解拒绝，改试一次低侧L=2×position2−H。已到高侧悬停位先回pre，再按背面配置从L上方悬停、张爪、下探。低侧逆解仍失败走原恢复。运行中失败不切换，A3不变。

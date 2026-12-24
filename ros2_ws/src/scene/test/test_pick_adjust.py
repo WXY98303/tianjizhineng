@@ -315,6 +315,7 @@ def test_a2_back_circle_switch_by_axis_tilt(monkeypatch, side, label, angle, dia
     s.queue = json.dumps(data).encode()
     node.tick(s)
     plan = next(info for event, info in reports if event == 'adjust_pick_planned')
+    assert (s.a2_low_pick is not None) == (min(angle,180-angle) < 70.)
     assert plan['flow'] == 'A2' and plan['diameter_m'] == diameter
     center = data['position2']
     expected_z = center['z'] + diameter / 2 * abs(math.sin(math.radians(angle)))
@@ -345,3 +346,42 @@ def test_a3_back_circle_stays_small_at_90_degrees(monkeypatch):
     node.tick(s)
     plan = next(info for event, info in reports if event == 'adjust_pick_planned')
     assert plan['flow'] == 'A3' and plan['diameter_m'] == .08
+
+@pytest.mark.parametrize('side', ['left','right'])
+@pytest.mark.parametrize('stage', [0,1])
+@pytest.mark.parametrize('label', ['有遮挡背面','无遮挡背面'])
+def test_a2_back_low_once(monkeypatch,side,stage,label):
+    node,s,sent,reports=make_scene(monkeypatch,side,second=True)
+    s.grasp_process='grasp'
+    s.queue=payload(side,label,tilt=60.)
+    node.tick(s)
+    plan=next(info for event,info in reports if event=='adjust_pick_planned')
+    s.state='waiting'
+    s.target_index=stage
+    s.targets=s.targets[stage:]
+    s.saw_motion=False
+    s.yaw_candidates=[(0.,s.targets[0][2])]
+    s.yaw_index=0
+    def reject(task):
+        node.on_control_status(s, NS(data=json.dumps(dict(state='rejected',task_id=task,
+            reason='arm0 IK failed: -1010'))))
+    if stage == 0:
+        s.a1_ranking_pending=True
+        node.on_control_status(s,NS(data=json.dumps(dict(state='rejected',task_id='high',
+            reason='No feasible A2 orientation (arm0 IK/path): arm0 IK failed: -1010'))))
+    else:
+        reject('high')
+    low=tuple(2*c-h for c,h in zip(plan['center_m'],plan['edge_m']))
+    assert reports[-1][0]=='a2_back_low_fallback'
+    assert s.targets[0][3]==pytest.approx((*low[:2],low[2]+.03))
+    assert s.targets[1][3]==pytest.approx((*low[:2],low[2]-.005))
+    assert s.target_index==0 and s.state=='next'
+    if stage:
+        node.send_post_grasp_next(s)
+        assert sent[-1][0]==side+'_joints'
+        node.on_control_status(s,NS(data=json.dumps(dict(state='completed',task_id='pre'))))
+    node.send_next(s)
+    assert sent[-1][0]==side+'_ptp'
+    reject('low')
+    assert s.post_grasp_targets[0][0]==side+'_ik_recovery_pre'
+    assert s.ik_recovery_wait_state=='awaiting_second_target'

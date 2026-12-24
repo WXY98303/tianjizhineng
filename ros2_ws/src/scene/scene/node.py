@@ -2598,6 +2598,10 @@ class VisionTargets(Node):
                     self.report('post_grasp_step_completed', step=other_step)
                 self.last_task_id = task_id
                 self.report('post_grasp_step_completed', step=step)
+                if step.endswith('_pick_low_return'):
+                    self.state = 'next'
+                    self.next_at = time.monotonic() + .2
+                    return
                 if step.endswith('_pick_pre') and self.gripper_pending:
                     self.state = 'gripper_waiting'
                     return
@@ -2867,6 +2871,30 @@ class VisionTargets(Node):
                           and (retryable_ik(reason_text)
                                or VisionTargets.recoverable_grasp_rejection(reason_text)))
             recovery_side = self.targets[0][0] if recover_ik and self.targets else None
+            if (recovery_side and getattr(self, 'a2_low_pick', None) and self.grasp_flow == 'A2'
+                    and self.target_index in (0, 1)
+                    # The ranking header itself says "armN IK/path" even for non-IK failures.
+                    and retryable_ik(reason_text.partition('IK/path): ')[2] or reason_text)
+                    and not VisionTargets.sdk_param_get_rejection(reason_text)):
+                side, low, orientation, height, depth = self.a2_low_pick
+                self.a2_low_pick = None
+                # Leave the high hover before approaching the opposite rim.
+                if self.target_index == 1:
+                    self.post_grasp_targets = [
+                        (f'{side}_pick_low_return', 'joints', self.arm_positions['pre', side], None)]
+                self.targets.clear()
+                for dz in (height, -depth):
+                    tip = (*low[:2], low[2] + dz)
+                    flange, q = flange_target_from_tip(tip, orientation, self.tool_tip_offset_z_m)
+                    self.targets.append((side, flange, q, tip))
+                self.position1_solution = self.position1_goal = self.position1_tip = None
+                self.yaw_candidates = None
+                self.target_index = self.yaw_index = 0
+                self.state = 'next'
+                self.next_at = time.monotonic() + .2
+                self.report('a2_back_low_fallback', arm=side, edge_m=low,
+                            hover_m=self.targets[0][3], down_m=self.targets[1][3], reason=reason_text)
+                return
             self.targets.clear()
             self.grasp_target = None
             self.yaw_candidates = None
@@ -3233,6 +3261,7 @@ class VisionTargets(Node):
                             position2_y_m=self.elbow_position2_y_m,
                             elbow_y_limit_m=self.elbow_position2_y_m + (-.03 if parsed[0][0][1] > 0 else .03))
             self.pick_opening = None
+            self.a2_low_pick = None
             self.a3_grasp = is_a3
             self.a3_stage = 'translate'
             self.a3_orientation = None
@@ -3374,6 +3403,9 @@ class VisionTargets(Node):
                                            if small and not back_large_circle else
                                            getattr(self, 'a2_workpiece_diameter_m', .162))
                         edge = high_side_edge(position2, parsed[0][1], target_diameter)
+                        if small and not back_large_circle and tilt_deg < 70. - 1e-9:
+                            low = tuple(2*c-h for c,h in zip(position2, edge))
+                            self.a2_low_pick = (side, low, fixed_orientation, hover_height, depth)
                     hover = (*edge[:2], edge[2] + hover_height)
                     down = (*edge[:2], edge[2] - depth)
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
