@@ -1,4 +1,5 @@
 #include "controller.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
@@ -6,8 +7,10 @@
 #include <iostream>
 
 namespace gripper_demo {
-Controller::Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a, int motor_id)
-    : hardware_(std::move(hardware)), motor_id_(motor_id), current_threshold_a_(current_threshold_a) {
+Controller::Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a, int motor_id, double approach, double holding)
+    : approach_(approach), holding_(holding), hardware_(std::move(hardware)), motor_id_(motor_id), current_threshold_a_(current_threshold_a) {
+    if (!(approach > 0 && approach <= holding && holding <= 100))
+        throw std::invalid_argument("require 0 < approach <= holding <= 100 percent");
     if (!hardware_) throw std::invalid_argument("hardware is null");
     if (!std::isfinite(current_threshold_a_) || current_threshold_a_ <= 0)
         throw std::invalid_argument("current threshold must be finite and positive");
@@ -22,7 +25,66 @@ void Controller::init(bool use_existing_zero) {
         homed_ = true;
     }
 }
+void Controller::leave_torque() {
+    if (grip_ == Grip::Off) return;
+    hardware_->torque(0);
+    hardware_->disable();
+    grip_ = Grip::Off;
+    hardware_->enable_position(false);
+    HardwareState s{};
+    if (!hardware_->read(s) || !s.enabled || s.error_code)
+        throw std::runtime_error("position enable not confirmed");
+}
+
+// Advance on serial polls so the other gripper continues to receive feedback.
+void Controller::update_grip(const HardwareState& s) {
+    const auto now = Clock::now();
+    if (!s.enabled || !std::isfinite(s.motor_speed_rad_s))
+        throw std::runtime_error("invalid torque feedback");
+    if ((grip_ == Grip::Approach || grip_ == Grip::Ramp) && now - started_ > std::chrono::seconds(10))
+        throw std::runtime_error("torque grip timed out");
+    if (grip_ == Grip::Approach && s.position_m <= target_m_ + .001) {
+        // Empty close. Cancel torque instead of loading the mechanical stop.
+        leave_torque();
+        hardware_->move(target_m_, target_speed_mps_);
+        return;
+    }
+    const bool loaded = s.motor_torque_percent >= .7 * output_ &&
+        std::abs(s.motor_speed_rad_s) < .10 &&
+        std::abs(s.position_m - previous_.position_m) < .0003;
+    if (grip_ == Grip::Approach) {
+        settled_ = loaded ? settled_ + 1 : 0;
+        if (settled_ < 3) return;
+        contact_m_ = s.position_m;
+        ramp_ = now;
+        grip_ = Grip::Ramp;
+    }
+    if (s.position_m <= target_m_ + .001)
+        throw std::runtime_error("external grip reached closing limit after contact");
+    if (grip_ == Grip::Lost) return;
+    if (std::abs(s.position_m - contact_m_) > .002 || (grip_ == Grip::Holding && !loaded)) {
+        // Withdraw confirmation without deliberately dropping a possibly held load.
+        grip_ = Grip::Lost;
+        std::cerr << "[GRIPPER] torque hold lost motor_id=" << motor_id_ << '\n';
+        return;
+    }
+    if (grip_ == Grip::Ramp) {
+        if (!loaded) return;
+        if (output_ == holding_) {
+            grip_ = Grip::Holding;
+            return;
+        }
+        // A late poll must not turn the 0.5 s ramp into one large step.
+        const double fraction = std::min(.2, std::chrono::duration<double>(now - ramp_).count() / .5);
+        if (fraction <= 0) return;
+        ramp_ = now;
+        output_ = std::min(holding_, output_ + (holding_ - approach_) * fraction);
+        hardware_->torque(output_);
+    }
+}
+
 void Controller::fail_safe() noexcept {
+    grip_ = Grip::Off;
     restore_enable_ = false;
     target_valid_ = false;
     current_limit_reached_ = false;
@@ -54,7 +116,7 @@ Feedback Controller::sample() {
                 const bool was_ready = homed_ && have_previous_ && previous_.enabled &&
                                        !clear_attempted_;
                 const bool active = target_valid_;
-                const bool holding = current_limit_reached_;
+                const bool holding = current_limit_reached_ || grip_ == Grip::Holding;
                 fail_safe();
                 std::cerr << "[GRIPPER FAULT] motor_id=" << motor_id_
                           << " command_id=" << last_command_id_ << " error_code=" << state.error_code
@@ -77,6 +139,8 @@ Feedback Controller::sample() {
             // Do not accept an unexpected re-enable during or after fault clearing.
             fail_safe();
             f.valid = false;
+        } else if (grip_ != Grip::Off) {
+            update_grip(state);
         } else if (state.enabled && target_valid_ && !current_limit_reached_ &&
                    std::abs(state.motor_current_a) >= current_threshold_a_) {
             hardware_->hold_position(state.motor_position_rad, target_speed_mps_);
@@ -98,10 +162,11 @@ Feedback Controller::sample() {
     f.homed = homed_;
     f.current_threshold_a = current_threshold_a_;
     f.current_limit_reached = current_limit_reached_;
-    f.target_active = f.valid && target_valid_;
+    f.target_active = f.valid && target_valid_ && grip_ != Grip::Lost;
     f.target_position_m = target_m_;
+    f.torque_holding = f.valid && f.enabled && grip_ == Grip::Holding;
     f.holding_position = f.valid && f.enabled && current_limit_reached_ && target_valid_;
-    f.at_target = f.valid && f.error_code == 0 && f.enabled && target_valid_ &&
+    f.at_target = grip_ == Grip::Off && f.valid && f.error_code == 0 && f.enabled && target_valid_ &&
                   !current_limit_reached_ &&
                   std::abs(f.position_m - target_m_) <= 0.001; // Position tolerance only.
     f.stamp_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -155,7 +220,7 @@ Result Controller::command(const Command& cmd) {
     if (cmd.action == Action::SetCurrentThreshold &&
         (!std::isfinite(cmd.current_threshold_a) || cmd.current_threshold_a <= 0))
         return {false, "current threshold must be finite and positive"};
-    if (cmd.action == Action::Move &&
+    if ((cmd.action == Action::Move || cmd.action == Action::TorqueGrip) &&
         (!std::isfinite(cmd.position_m) || cmd.position_m < hardware_->min_position_m() ||
          cmd.position_m > hardware_->max_position_m() ||
          !std::isfinite(cmd.speed_mps) || cmd.speed_mps <= 0))
@@ -167,6 +232,7 @@ Result Controller::command(const Command& cmd) {
             current_threshold_a_ = cmd.current_threshold_a;
         } else if (cmd.action == Action::Disable) {
             restore_enable_ = false;
+            grip_ = Grip::Off;
             previous_.enabled = false;
             hardware_->disable(); target_valid_ = false; current_limit_reached_ = false;
         } else if (cmd.action == Action::Clear) {
@@ -176,6 +242,7 @@ Result Controller::command(const Command& cmd) {
             if (!f.valid || f.error_code != 0) return {false, "fault or communication failure remains"};
         } else if (cmd.action == Action::Zero) {
             restore_enable_ = false;
+            grip_ = Grip::Off;
             // The old calibration may be outside its stroke after a multi-turn reset.
             // Hardware::zero checks raw device feedback before moving; do not run
             // sample() against an origin known to be untrusted.
@@ -194,6 +261,7 @@ Result Controller::command(const Command& cmd) {
             if (!f.valid || f.error_code != 0) return {false, "feedback unavailable or driver fault"};
             switch (cmd.action) {
             case Action::Enable:
+                if (grip_ != Grip::Off) return {false, "torque grip active"};
                 if (!homed_) return {false, "ZERO required before enable"};
                 hardware_->enable_position();
                 {
@@ -203,8 +271,25 @@ Result Controller::command(const Command& cmd) {
                     }
                 }
                 break;
+            case Action::TorqueGrip:
+                if (!homed_ || !f.enabled || grip_ != Grip::Off || f.position_m < cmd.position_m - .001)
+                    return {false, "torque grip requires enabled, homed, open gripper"};
+                if (f.position_m <= cmd.position_m + .001)
+                    return {false, "already at closing limit"};
+                hardware_->enable_torque();
+                hardware_->torque(approach_);
+                output_ = approach_;
+                settled_ = 0;
+                started_ = Clock::now();
+                grip_ = Grip::Approach;
+                target_m_ = cmd.position_m;
+                target_speed_mps_ = cmd.speed_mps;
+                target_valid_ = true;
+                current_limit_reached_ = clear_attempted_ = false;
+                break;
             case Action::Move:
                 if (!homed_ || !f.enabled) return {false, "ZERO and ENABLE required before MOVE"};
+                leave_torque();
                 hardware_->move(cmd.position_m, cmd.speed_mps);
                 clear_attempted_ = false; // Only a new accepted motion rearms runtime recovery.
                 target_m_ = cmd.position_m; target_valid_ = true;

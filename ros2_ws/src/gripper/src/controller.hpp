@@ -1,6 +1,7 @@
 #pragma once
 #include "messages.hpp"
 #include <memory>
+#include <chrono>
 #include <string>
 
 namespace gripper_demo {
@@ -19,7 +20,9 @@ public:
     virtual void init() = 0;
     virtual bool read(HardwareState& state) = 0;
     virtual bool zero() = 0;
-    virtual void enable_position() = 0;
+    virtual void enable_position(bool wait = true) = 0;
+    virtual void enable_torque() = 0;
+    virtual void torque(float percent) = 0;
     virtual void disable() = 0;
     virtual void clear() = 0;
     virtual void move(double position_m, float speed_mps) = 0;
@@ -32,7 +35,8 @@ std::unique_ptr<Hardware> make_hardware(const std::string& port, int id, int bau
 
 class Controller {
 public:
-    explicit Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a = 0.5, int motor_id = 0);
+    explicit Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a = 0.5, int motor_id = 0,
+                        double approach = 15., double holding = 30.);
     ~Controller();
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
@@ -43,6 +47,14 @@ public:
     // Only periodic feedback may trigger automatic clearing, never command prechecks.
     Feedback poll(bool auto_clear_error);
 private:
+    using Clock = std::chrono::steady_clock;
+    enum class Grip { Off, Approach, Ramp, Holding, Lost };
+    Grip grip_{Grip::Off};
+    Clock::time_point started_{}, ramp_{};
+    int settled_{0};
+    double approach_, holding_, output_{0}, contact_m_{0};
+    void update_grip(const HardwareState& state);
+    void leave_torque();
     void fail_safe() noexcept;
     std::unique_ptr<Hardware> hardware_;
     int motor_id_;

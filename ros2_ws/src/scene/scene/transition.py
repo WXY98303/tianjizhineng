@@ -164,6 +164,16 @@ class Alignment:
         return state
 
     @staticmethod
+    def torque_hold(state):
+        return state.target_active and getattr(state, 'torque_holding', False)
+
+    @staticmethod
+    def pick_done(state):
+        return (Alignment.torque_hold(state) or
+                (state.target_active and state.at_target and
+                 abs(state.position_m) <= .002 and abs(state.target_position_m) <= .002))
+
+    @staticmethod
     def current_hold(state):
         return state.target_active and state.current_limit_reached and state.holding_position
 
@@ -189,11 +199,11 @@ class Alignment:
                             command_id=self.support_id)
                 self.waiting_for_support = True
             return False
-        if state.command_id != self.support_id or not self.current_hold(state):
+        if state.command_id != self.support_id or not self.torque_hold(state):
             raise ValueError(f'External grip lost during workpiece alignment: arm={side} '
                              f'command_id={state.command_id} expected={self.support_id} '
                              f'active={state.target_active} limit={state.current_limit_reached} '
-                             f'holding={state.holding_position} position_m={state.position_m}')
+                             f'torque_holding={self.torque_hold(state)} position_m={state.position_m}')
         if self.waiting_for_support and node is not None:
             node.report('alignment_feedback_restored', arm=side, command_id=self.support_id)
             self.waiting_for_support = False
@@ -344,11 +354,11 @@ class Alignment:
         if not self.check_support(node):
             return False
         if kind == 'holder_clamp':
-            if self.current_hold(state):
+            if self.torque_hold(state):
                 self.support_id = state.command_id
                 return True
             if state.at_target or state.current_limit_reached:
-                raise ValueError('External clamp did not establish current hold')
+                raise ValueError('External clamp did not establish torque hold')
             return False
         if kind == 'owner_regrasp':
             if not self.inner_done(state, self.regrasp):
@@ -419,8 +429,10 @@ class RightClampRecovery:
             return
         if self.sent is None or state.command_id != self.old_id + 1:
             raise ValueError('Unexpected right gripper command during J5 recovery')
-        if not a.current_hold(state) and (state.at_target or state.current_limit_reached):
-            raise ValueError('Right reclamp did not establish current hold')
+        if not self.recovered_hold(state) and (state.at_target or state.current_limit_reached):
+            raise ValueError('Right reclamp did not establish hold')
+
+    recovered_hold = staticmethod(Alignment.torque_hold)
 
     def check_pose(self, node):
         a = node.alignment
@@ -466,7 +478,7 @@ class RightClampRecovery:
             return False
         if now - self.sent > 15.:
             raise ValueError('Right reclamp timed out')
-        if right.command_id != self.old_id + 1 or not a.current_hold(right):
+        if right.command_id != self.old_id + 1 or not self.recovered_hold(right):
             return False
         self.resume(node, right, j5)
         node.gripper_pending = None
@@ -535,7 +547,7 @@ class RightSupportRegraspRecovery(RightClampRecovery):
                 raise ValueError('Left inner grip lost during support recovery')
             return
         super().observe(node, side, state)
-        if state.command_id == self.old_id + 1 and a.current_hold(state):
+        if state.command_id == self.old_id + 1 and self.recovered_hold(state):
             if not math.isfinite(state.position_m) or abs(state.position_m - self.original_width) > .002:
                 raise ValueError('Right support width changed by over 2 mm')
 
@@ -567,6 +579,8 @@ class RightSupportRegraspRecovery(RightClampRecovery):
 
 class RightOwnerRecovery(RightClampRecovery):
     """Recover the right inner grip before the helper has approached."""
+
+    recovered_hold = staticmethod(Alignment.current_hold)
 
     def __init__(self, node):
         super().__init__(node)

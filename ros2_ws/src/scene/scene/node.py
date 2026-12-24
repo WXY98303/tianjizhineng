@@ -696,12 +696,14 @@ class VisionTargets(Node):
             self.report('rejected', reason=f'No {side} gripper command subscriber')
             return False
         command = GripperCommand()
-        command.action = GripperCommand.MOVE
+        external = step.endswith('_pick_close') or step in (
+            'holder_clamp', 'holder_reclamp', 'support_reclamp')
+        command.action = GripperCommand.TORQUE_GRIP if external else GripperCommand.MOVE
         command.position_m = position
         publisher.publish(command)
         self.gripper_pending = (side, position, step, time.monotonic())
         self.state = 'gripper_waiting'
-        self.report('gripper_sent', arm=side, step=step, position_m=position)
+        self.report('gripper_sent', arm=side, step=step, position_m=position, action=command.action)
         return True
 
     def on_gripper_state(self, side, message):
@@ -825,7 +827,7 @@ class VisionTargets(Node):
             'left_occluded_grasp', 'right_occluded_grasp',
             'place_handover_grasp_left', 'place_handover_grasp_right')
         pick_close = step.endswith('_pick_close')
-        if pick_close and message.command_id == self.pick_open_id:
+        if pick_close and message.command_id != self.pick_open_id + 1:
             return
         if step.endswith('_pick_release') and message.command_id == self.pick_hold_id:
             return
@@ -833,7 +835,7 @@ class VisionTargets(Node):
         at_target = (not contact and message.at_target and
                      abs(message.position_m - target) <= .002 and
                      abs(message.target_position_m - target) <= .002)
-        held_by_current_limit = (inner_grip or pick_close) and Alignment.current_hold(message)
+        held_by_current_limit = inner_grip and Alignment.current_hold(message)
         if alignment and alignment.command is not None:
             try:
                 if not alignment.grip_done(self, step, side, message, at_target):
@@ -851,11 +853,13 @@ class VisionTargets(Node):
                         command_id=message.command_id, position_m=message.position_m)
             return
         if not (held_by_current_limit or at_target or
-                ((inner_grip or pick_close) and Alignment.inner_done(message, target))):
+                (inner_grip and Alignment.inner_done(message, target)) or
+                (pick_close and Alignment.pick_done(message))):
             return
         self.gripper_pending = None
         self.report('gripper_completed', arm=side, step=step,
-                    completion='current_limit_hold' if held_by_current_limit else 'at_target',
+                    completion=('torque_hold' if pick_close and Alignment.torque_hold(message) else
+                                'current_limit_hold' if held_by_current_limit else 'at_target'),
                     position_m=message.position_m)
         if getattr(self, 'place_step', None) in (('release', side),
                                                 ('handover_grasp', side),
@@ -1108,10 +1112,10 @@ class VisionTargets(Node):
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id or
-                    not Alignment.inner_done(feedback[1], 0.)):
+                    not Alignment.pick_done(feedback[1])):
                 self.post_grasp_targets.clear()
                 self.state = 'fault'
-                self.report('rejected', reason=f'Missing fresh current hold or 0 mm confirmation at {step}')
+                self.report('rejected', reason=f'Missing fresh torque hold or 0 mm confirmation at {step}')
                 return False
         if step.endswith('_pick_lift'):
             current = self.current_arm_pose(side)

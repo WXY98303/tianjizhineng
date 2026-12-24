@@ -52,6 +52,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
                 continue
         if s.gripper_pending:
             arm, target, step, stamp = s.gripper_pending
+            assert sent[-1][1].action == (6 if step.endswith('_pick_close') else 0)
             opens.append(target)
             s.gripper_pending = (arm, target, step, stamp - 1.)
             msg = NS(stamp=NS(sec=1, nanosec=0), valid=True, enabled=True, error_code=0, command_id=len(opens),
@@ -70,7 +71,7 @@ def test_pick_adjust(monkeypatch, side, outside, back, empty):
                 if empty:
                     msg.position_m = .0001
                 else:
-                    msg.current_limit_reached = msg.holding_position = True
+                    msg.torque_holding = True
                     msg.position_m = msg.target_position_m = .018
                     msg.at_target = False
             node.on_gripper_state(s, side, msg)

@@ -1,6 +1,7 @@
 #include "serial_poll.hpp"
 #include "../src/controller.hpp"
 #include <cmath>
+#include <thread>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -25,7 +26,10 @@ public:
         out = state; return connected;
     }
     bool zero() override { ++zeros; if (zero_ok) invalid_until_zero = false; return zero_ok; }
-    void enable_position() override { ++enables; state.enabled = !ignore_enable; }
+    void enable_position(bool = true) override { ++enables; state.enabled = !ignore_enable; }
+    float output{0};
+    void enable_torque() override { state.enabled = true; }
+    void torque(float p) override { output = p; state.motor_torque_percent = p; }
     void disable() override { ++disables; state.enabled = false; }
     void clear() override {
         ++clears;
@@ -265,6 +269,43 @@ int main() {
             left_hw->connected = false;
             check(!left.sample().valid && right.sample().valid && right.sample().enabled,
                   "left fault affected independent right controller");
+        }
+        {
+            auto fake = std::make_unique<Fake>();
+            auto* hw = fake.get();
+            Controller c(std::move(fake));
+            c.init(true);
+            Command close{Action::TorqueGrip, 0., .01f, 42};
+            check(!c.command(close).accepted, "disabled torque accepted");
+            check(c.command({Action::Enable}).accepted && c.command(close).accepted, "start grip");
+            hw->state.motor_current_a = 3.;
+            hw->state.position_m = .018;
+            for (int i = 0; i < 4; ++i)
+                check(!c.sample().torque_holding, "premature confirmation");
+            check(hw->output == 15 && hw->holds == 0, "approach override");
+            for (int i = 1; i <= 5; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(105));
+                check(!c.sample().torque_holding && hw->output == 15 + i * 3, "ramp feedback");
+            }
+            auto held = c.sample();
+            check(held.torque_holding && held.command_id == 42 && !held.at_target &&
+                  !held.current_limit_reached && !held.holding_position, "torque feedback");
+            hw->state.motor_torque_percent = 0;
+            check(!c.sample().torque_holding && hw->state.enabled, "lost grip");
+            check(c.command({Action::Move, .04}).accepted && hw->output == 0 &&
+                  hw->state.position_m == .04, "release mode");
+            hw->state.motor_current_a = 0;
+            check(c.command(close).accepted, "empty close");
+            hw->state.position_m = .0005;
+            auto empty = c.sample();
+            check(empty.at_target && !empty.torque_holding && hw->output == 0, "empty stop");
+            check(c.command({Action::Move, .04}).accepted && c.command(close).accepted, "retry");
+            hw->state.error_code = 128;
+            check(c.poll(true).error_code == 128 && !hw->state.enabled, "torque fault");
+            auto restored = c.poll(true);
+            check(restored.enabled && !restored.target_active && !restored.torque_holding &&
+                  c.command(close).accepted, "explicit torque retry after restore");
+            check(c.command({Action::Disable}).accepted && !c.sample().target_active, "cancel");
         }
         std::cout << "Controller state machine checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

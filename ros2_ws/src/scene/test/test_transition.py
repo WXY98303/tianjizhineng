@@ -41,10 +41,10 @@ def test_j5_preserves_unique_direction_and_bounds(angle, target):
         assert residual_deg(predicted, target) == pytest.approx(7.9345)
 
 
-def grip(command_id, position, hold=False):
+def grip(command_id, position, hold=False, torque=False):
     return NS(stamp=NS(sec=10, nanosec=0), valid=True, enabled=True, error_code=0, position_m=position,
               command_id=command_id, target_active=True, target_position_m=position,
-              current_limit_reached=hold, holding_position=hold, at_target=not hold)
+              current_limit_reached=hold, holding_position=hold, torque_holding=torque, at_target=not (hold or torque))
 
 
 def mock_scene(monkeypatch, source, face):
@@ -124,8 +124,10 @@ def step(cls, n, sent, task, miss=False):
     elif n.state == 'gripper_waiting':
         arm, target, kind, stamp = n.gripper_pending
         n.gripper_pending = (arm, target, kind, stamp - 1.)
+        assert sent[-1][1].action == (6 if kind == 'holder_clamp' else 0)
         hold = (kind == 'holder_clamp' and not miss) or kind == 'owner_regrasp' or 'handover_grasp' in kind
-        cls.on_gripper_state(n, arm, grip(n.alignment.states[arm][1].command_id + 1, .021 if hold else target, hold))
+        cls.on_gripper_state(n, arm, grip(n.alignment.states[arm][1].command_id + 1, .021 if hold else target,
+                                         hold and kind != 'holder_clamp', hold and kind == 'holder_clamp'))
     elif n.state == 'parking_wait':
         n.car_navigation.allow_arrival = True
         cls.poll_car_navigation(n)
@@ -274,7 +276,7 @@ def test_support_fault_during_release(monkeypatch, failure):
         if failure == 'error':
             hold.error_code = 4
         if failure == 'lost':
-            hold.holding_position = False
+            hold.torque_holding = False
         if failure == 'changed':
             hold.command_id += 1
         cls.on_gripper_state(n, 'right', hold)
@@ -535,7 +537,7 @@ def test_grasp_home_waits_for_vertical_lift(monkeypatch, first, result, distance
 
 @pytest.mark.parametrize('owner', ['left', 'right'])
 @pytest.mark.parametrize('opening', [.001641, .039])
-def test_external_current_hold_ignores_opening(monkeypatch, owner, opening):
+def test_external_torque_hold_ignores_opening(monkeypatch, owner, opening):
     cls, n, sent, _ = mock_scene(monkeypatch, owner, 'front')
     helper = other(owner)
     for task in range(40):
@@ -545,7 +547,7 @@ def test_external_current_hold_ignores_opening(monkeypatch, owner, opening):
     assert n.place_step == ('holder_clamp', helper)
     arm, target, kind, stamp = n.gripper_pending
     n.gripper_pending = (arm, target, kind, stamp - 1.)
-    hold = grip(n.alignment.command + 1, opening, True)
+    hold = grip(n.alignment.command + 1, opening, torque=True)
     hold.target_position_m = .002585
     cls.on_gripper_state(n, helper, hold)
     assert n.alignment.support_id == hold.command_id
@@ -554,7 +556,7 @@ def test_external_current_hold_ignores_opening(monkeypatch, owner, opening):
     hold.position_m = .0001
     cls.on_gripper_state(n, helper, hold)
     assert n.alignment.check_support(n)
-    hold.current_limit_reached = False
+    hold.torque_holding = False
     cls.on_gripper_state(n, helper, hold)
     assert n.state == 'fault'
 
@@ -662,9 +664,10 @@ def test_right_128_reclamps_then_resumes_j5(monkeypatch, clear_first):
     second(cls, n)
     cls.tick(n)
     assert sent[-1][0] == 'right_gripper' and sent[-1][1].position_m == a.clamp
+    assert sent[-1][1].action == 6
     cls.tick(n)
     assert sent[-1][0] == 'right_gripper'
-    held = grip(a.support_id + 1, .01891, True)
+    held = grip(a.support_id + 1, .01891, torque=True)
     held.homed = True
     cls.on_gripper_state(n, 'right', held)
     cls.tick(n)
@@ -727,7 +730,7 @@ def test_repeated_right_fault_after_resume_recovers_each_new_command(monkeypatch
         clear_right(cls, n)
         cls.tick(n)
         assert sent[-1][0] == 'right_gripper'
-        held = grip(a.support_id + 1, .0189, True)
+        held = grip(a.support_id + 1, .0189, torque=True)
         held.homed = True
         cls.on_gripper_state(n, 'right', held)
         cls.tick(n)
@@ -913,7 +916,7 @@ def test_right_support_recovery_during_owner_regrasp(monkeypatch, problem):
             elif problem == 'new_fault':
                 regrasp_fault(cls, n)
             else:
-                held = grip(a.support_id + 1, .030 if problem == 'wrong_width' else .021, True)
+                held = grip(a.support_id + 1, .030 if problem == 'wrong_width' else .021, torque=True)
                 held.homed = True
                 cls.on_gripper_state(n, 'right', held)
                 cls.tick(n)
@@ -936,7 +939,7 @@ def test_right_fault_during_j5_then_again_during_left_regrasp(monkeypatch):
     confirm_pause(cls, n)
     clear_right(cls, n)
     cls.tick(n)
-    hold = grip(a.support_id + 1, .0184913, True)
+    hold = grip(a.support_id + 1, .0184913, torque=True)
     hold.homed = True
     cls.on_gripper_state(n, 'right', hold)
     cls.tick(n)
@@ -967,7 +970,7 @@ def test_right_fault_during_j5_then_again_during_left_regrasp(monkeypatch):
     cls.on_gripper_state(n, 'right', cleared)
     cls.tick(n)
     assert sent[-1][0] == 'right_gripper'
-    reclamped = grip(held.command_id + 1, .01853, True)
+    reclamped = grip(held.command_id + 1, .01853, torque=True)
     reclamped.homed = True
     cls.on_gripper_state(n, 'right', reclamped)
     cls.tick(n)

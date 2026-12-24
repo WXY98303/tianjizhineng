@@ -106,11 +106,27 @@ public:
             throw;
         }
     }
-    void enable_position() override {
+    void enable_position(bool wait = true) override {
         VendorOutput logs;
         motor_->set_motor_control_mode(MotorDriver::POS);
         motor_->enable();
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (wait) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (motor_->get_motor_control_mode() != MotorDriver::POS)
+            throw std::runtime_error("position mode not confirmed");
+    }
+    void enable_torque() override {
+        VendorOutput logs;
+        motor_->disable();
+        motor_->set_motor_control_mode(MotorDriver::CUR);
+        motor_->enable();
+        if (!motor_->refresh_state() || !motor_->enabled() || motor_->get_error_id() ||
+            motor_->get_motor_control_mode() != MotorDriver::CUR)
+            throw std::runtime_error("torque mode not confirmed");
+    }
+    void torque(float percent) override {
+        VendorOutput logs;
+        // Calibration maps increasing motor angle to decreasing opening.
+        motor_->motor_torque_cmd(percent);
     }
     void disable() override { VendorOutput logs; motor_->disable(); }
     void clear() override { VendorOutput logs; motor_->clear_motor_error(); }

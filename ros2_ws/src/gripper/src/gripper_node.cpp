@@ -97,8 +97,11 @@ class GripperNode : public rclcpp::Node {
     auto side = std::make_unique<Side>();
     side->name = name;
     side->speed_mps = speed;
+    speed_descriptor.description = "External close torque as percent of rated torque";
     side->controller = std::make_unique<gripper_demo::Controller>(
-        gripper_demo::make_hardware(port, id, baud, calibration), threshold, id);
+        gripper_demo::make_hardware(port, id, baud, calibration), threshold, id,
+        declare_parameter<double>(prefix + "approach_torque_percent", 15., speed_descriptor),
+        declare_parameter<double>(prefix + "holding_torque_percent", 30., speed_descriptor));
     side->controller->init(zero);
     if (auto_home) {
       RCLCPP_WARN(get_logger(), "%s automatic opening homing started; keep the gripper clear",
@@ -115,7 +118,7 @@ class GripperNode : public rclcpp::Node {
       [target](gripper::msg::GripperCommand::ConstSharedPtr msg) {
         gripper::msg::GripperAck ack;
         ack.command_id = target->next_command_id++;
-        if (msg->action > gripper::msg::GripperCommand::SET_CURRENT_THRESHOLD) {
+        if (msg->action > gripper::msg::GripperCommand::TORQUE_GRIP) {
           ack.accepted = false; ack.detail = "unknown action";
         } else {
           gripper_demo::Command command;
@@ -151,6 +154,7 @@ class GripperNode : public rclcpp::Node {
     out.at_target = f.at_target;
     out.current_threshold_a = f.current_threshold_a;
     out.current_limit_reached = f.current_limit_reached;
+    out.torque_holding = f.torque_holding;
     out.holding_position = f.holding_position;
     out.target_active = f.target_active;
     out.target_position_m = f.target_active ? f.target_position_m : invalid;

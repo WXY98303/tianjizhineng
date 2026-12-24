@@ -125,7 +125,7 @@ def import_scene_node(monkeypatch):
     if importlib.util.find_spec('gripper') is None:
         parent = ModuleType('gripper')
         messages = ModuleType('gripper.msg')
-        messages.GripperCommand = type('GripperCommand', (), {'MOVE': 0, 'ENABLE': 2,
+        messages.GripperCommand = type('GripperCommand', (), {'MOVE': 0, 'TORQUE_GRIP': 6, 'ENABLE': 2,
                                                               'position_m': 0.})
         messages.GripperState = type('GripperState', (), {})
         parent.msg = messages

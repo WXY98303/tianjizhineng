@@ -14,5 +14,6 @@ bool at_target
 float64 current_threshold_a
 bool current_limit_reached
 bool holding_position
+bool torque_holding
 bool target_active
 float64 target_position_m
