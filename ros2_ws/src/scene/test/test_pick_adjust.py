@@ -298,3 +298,49 @@ def test_pick_x_ik_fallback_to_body(monkeypatch, side, dx, status, reason, moved
     assert (pose.orientation.y, pose.orientation.w) == pytest.approx((.6, .8))
     node.on_control_status(s, NS(data=json.dumps(dict(state='completed', task_id='body-x'))))
     assert s.state == 'next' and s.post_grasp_targets[0][0] == side + '_pick_body_translate'
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('label', ['无遮挡背面', '有遮挡背面'])
+@pytest.mark.parametrize('angle,diameter', [(69.999, .08), (70., .08), (70.001, .162),
+                                          (90., .162), (109.999, .162), (110., .08), (110.001, .08)])
+def test_a2_back_circle_switch_by_axis_tilt(monkeypatch, side, label, angle, diameter):
+    node, s, _, reports = make_scene(monkeypatch, side)
+    s.grasp_process = 'grasp'
+    s.a2_back_pick_depth_m = .007
+    data = json.loads(payload(side, label))
+    half = math.radians(angle) / 2
+    data['orientation'] = dict(x=math.sin(half), y=0., z=0., w=math.cos(half))
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    plan = next(info for event, info in reports if event == 'adjust_pick_planned')
+    assert plan['flow'] == 'A2' and plan['diameter_m'] == diameter
+    center = data['position2']
+    expected_z = center['z'] + diameter / 2 * abs(math.sin(math.radians(angle)))
+    assert plan['edge_m'][2] == pytest.approx(expected_z)
+    assert plan['down_m'][2] == pytest.approx(expected_z - .007)
+    assert plan['hover_m'][2] == pytest.approx(expected_z + .03)
+    assert plan['opening_m'] == .04
+
+
+def test_a2_back_circle_threshold_override(monkeypatch):
+    node, s, _, reports = make_scene(monkeypatch, 'left')
+    s.grasp_process = 'grasp'
+    s.a2_back_large_circle_tilt_threshold_deg = 55.
+    s.queue = payload('left', '无遮挡背面', tilt=60.)
+    node.tick(s)
+    assert next(info for event, info in reports if event == 'adjust_pick_planned')['diameter_m'] == .162
+
+
+
+
+def test_a3_back_circle_stays_small_at_90_degrees(monkeypatch):
+    node, s, _, reports = make_scene(monkeypatch, 'left')
+    s.grasp_process = 'grasp'
+    s.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
+    data = json.loads(payload('left', '无遮挡背面', tilt=90.))
+    data['position2']['y'] = .40
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    plan = next(info for event, info in reports if event == 'adjust_pick_planned')
+    assert plan['flow'] == 'A3' and plan['diameter_m'] == .08

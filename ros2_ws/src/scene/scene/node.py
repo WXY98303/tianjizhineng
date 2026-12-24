@@ -3273,14 +3273,17 @@ class VisionTargets(Node):
                     self.pick_lift_offset = pick_move_offset(self, flow, range_position, side)
                     hover_height, depth, self.pick_opening = pick_settings(self, flow, small)
                     if not is_a3:
-                        target_diameter = (getattr(self, 'a2_back_diameter_m', .080) if small else
+                        back_large_circle = (small and tilt_deg > getattr(
+                            self, 'a2_back_large_circle_tilt_threshold_deg', 70.) + 1e-9)
+                        target_diameter = (getattr(self, 'a2_back_diameter_m', .080)
+                                           if small and not back_large_circle else
                                            getattr(self, 'a2_workpiece_diameter_m', .162))
                         edge = high_side_edge(position2, parsed[0][1], target_diameter)
                     hover = (*edge[:2], edge[2] + hover_height)
                     down = (*edge[:2], edge[2] - depth)
                     routed = [(side, (point, fixed_orientation)) for point in (hover, down)]
                     self.report('adjust_pick_planned', flow=flow, arm=side, edge_m=edge,
-                                label=label, diameter_m=target_diameter,
+                                label=label, diameter_m=target_diameter, tilt_deg=tilt_deg, center_m=position2,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
                                 jaw_axis_xyz=rotate_vector(fixed_orientation, (1., 0., 0.)),
                                 lift_m=self.pick_lift_offset[2],

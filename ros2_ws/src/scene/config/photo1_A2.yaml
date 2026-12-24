@@ -4,6 +4,8 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
+    # grasp 背面局部Z轴偏离竖直的较小倾角严格超过此值，改取大圆高点；等于仍小圆。
+    a2_back_large_circle_tilt_threshold_deg: 70.0
     # grasp 夹后先手臂Z抬升，再手臂X平移，最后躯干Y平移，按原始position2判断，阈值包含边界；单位m。
     # offset为body_base下的有符号位移；0可关闭对应位移，Y offset用于躯干平移，保持躯干X/Z/姿态。
     a2_pick_move_lift_height_m: 0.05

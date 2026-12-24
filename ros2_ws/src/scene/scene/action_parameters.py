@@ -36,6 +36,7 @@ ACTION_PARAMETERS = {
     'a2_return_distance_m': (.06, 0., 1.),
     'a2_exit_lift_m': (.1, 0., 1.),
     'a2_reset_opening_m': (0., 0., .05),
+    'a2_back_large_circle_tilt_threshold_deg': (70., 0., 90.),
     'a2_back_diameter_m': (.080, .001, 1.),
     'a2_front_pick_hover_height_m': (.040, 0., 1.),
     'a2_front_pick_depth_m': (.010, 0., 1.),
