@@ -44,6 +44,7 @@ scene_vision_targets:
     # A1夹取及交接接收侧夹爪目标开度；遮挡A1同用，m。
     a1_grasp_opening_m: 0.020
     # A1回退后躯干J4增加量（相对当前反馈），rad。
+    # 设为0时直接跳过抓取后的躯干J4避让。
     a1_body_j4_clearance_rad: 0.25
     # 首件调姿、背面交接或持件收尾归零前，沿 body_base +Z 直线抬升，单位 m，0 跳过。
     grasp_home_lift_m: 0.10

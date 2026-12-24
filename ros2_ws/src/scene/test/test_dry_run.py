@@ -2248,7 +2248,8 @@ def test_body_j4_clearance_requires_fresh_feedback(monkeypatch):
     assert reports[-1][0] == 'rejected'
 
 
-def test_back_grasp_restores_body_photo_before_body_zero(monkeypatch):
+@pytest.mark.parametrize('clearance', [0., .25])
+def test_back_grasp_restores_body_photo_before_body_zero(monkeypatch, clearance):
     VisionTargets = import_scene_node(monkeypatch)
     publisher = SimpleNamespace(get_subscription_count=lambda: 1)
     scene = SimpleNamespace(
@@ -2264,13 +2265,14 @@ def test_back_grasp_restores_body_photo_before_body_zero(monkeypatch):
         left_post_grasp_joints=(2.,) * 7,
         send_post_grasp_next=lambda: True, report=lambda state, **details: None,
     )
+    scene.a1_body_j4_clearance_rad = clearance
     response = SimpleNamespace(success=None, message='')
     scene.grasp_workpiece_pose = ((0.,0.,.2),(0.,0.,0.,1.))
     scene.tool_tip_offset_z_m = .2
     VisionTargets.attach_workpiece(scene, None, response)
     assert response.success
     assert [step[0] for step in scene.post_grasp_targets] == [
-        'retreat', 'body_j4_clearance', 'pre', 'body_photo_restore']
+        'retreat', *(['body_j4_clearance'] if clearance else []), 'pre', 'body_photo_restore']
 
 
 @pytest.mark.parametrize('first_arm', ['left', 'right'])

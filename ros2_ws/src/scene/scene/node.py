@@ -616,7 +616,8 @@ class VisionTargets(Node):
                     self.workpiece_faces[side] = ('front' if label == '无遮挡正面' else
                                                   'back' if label == '无遮挡背面' else None)
                     _, retreat_position, retreat_orientation = self.position1_goal
-                    j4_clearance = [('body_j4_clearance', 'body_joints', None, None)]
+                    j4_clearance = ([('body_j4_clearance', 'body_joints', None, None)]
+                                    if getattr(self, 'a1_body_j4_clearance_rad', .25) != 0. else [])
                     body_restore = []
                     if (getattr(self, 'body_pre_grasp_used', False) or
                             getattr(self, 'body_shift_used', False) or

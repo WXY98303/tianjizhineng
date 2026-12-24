@@ -267,3 +267,5 @@ A1候选选优计算提速（2026-12-10，本地修改尚未部署）
 内撑完成条件更新：优先接受电流保持，否则目标27 mm的位置到位也允许继续，须target_active、at_target为真且实际与反馈目标距指令目标均不超过2 mm。抓取、交接、重新内撑及内撑复核共用此规则；辅助外夹要求保持输出完成。
 
 第二件跨中心线限制在所选photo1_A1.yaml或photo2_A1.yaml中共用配置，A1使用position1.Y，A2/A3使用position2.Y。second_grasp_left_y_min_m默认−0.05m，左臂Y小于下限才过滤，下限包含；second_grasp_right_y_max_m默认+0.05m，右臂Y大于等于上限即过滤，上限不包含。过滤及第二件小角度转腰判断共用此阈值，独立于central_grasp_y_min/max_m的方位角过滤区间，修改后重启scene生效。
+
+A1抓取回退后的躯干J4避让由a1_body_j4_clearance_rad控制，为相对当前反馈角度的增量。设0时不将body_j4_clearance加入动作队列，直接继续手臂pre及恢复拍照位，不读取或发送该步躯干关节目标。
