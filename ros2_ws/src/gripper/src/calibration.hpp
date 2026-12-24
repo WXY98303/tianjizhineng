@@ -39,6 +39,13 @@ public:
         const auto i = width_segment(width);
         return interpolate(width, points_[i].width_m, points_[i+1].width_m, points_[i].angle_rad, points_[i+1].angle_rad);
     }
+    // Telemetry may extend beyond the measured table. It is not proof of contact.
+    double telemetry_width(double angle) const {
+        if (!std::isfinite(angle)) throw std::runtime_error("non-finite motor angle");
+        const auto i = angle_segment(angle);
+        return interpolate(angle, points_[i].angle_rad, points_[i+1].angle_rad,
+                           points_[i].width_m, points_[i+1].width_m);
+    }
     double width(double angle) const {
         check_angle(angle); const auto i = angle_segment(angle);
         return interpolate(angle, points_[i].angle_rad, points_[i+1].angle_rad, points_[i].width_m, points_[i+1].width_m);

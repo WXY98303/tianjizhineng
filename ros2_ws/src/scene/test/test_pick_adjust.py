@@ -73,7 +73,8 @@ def test_pick_adjust(monkeypatch, side, outside, back, outcome):
                 node.on_gripper_state(s, side, msg)
                 assert s.state == 'gripper_waiting'
                 if outcome == 'empty':
-                    msg.position_m = msg.target_position_m = .0018
+                    msg.position_m = -.002777
+                    msg.torque_cycle_completed = True
                 else:
                     msg.torque_holding = True
                     msg.position_m = msg.target_position_m = .018

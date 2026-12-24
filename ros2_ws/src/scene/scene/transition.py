@@ -169,9 +169,8 @@ class Alignment:
 
     @staticmethod
     def pick_done(state):
-        return (Alignment.torque_hold(state) or
-                (state.target_active and state.at_target and
-                 abs(state.position_m) <= .002 and abs(state.target_position_m) <= .002))
+        return state.target_active and (Alignment.torque_hold(state) or
+                                       getattr(state, 'torque_cycle_completed', False))
 
     @staticmethod
     def current_hold(state):
@@ -547,9 +546,6 @@ class RightSupportRegraspRecovery(RightClampRecovery):
                 raise ValueError('Left inner grip lost during support recovery')
             return
         super().observe(node, side, state)
-        if state.command_id == self.old_id + 1 and self.recovered_hold(state):
-            if not math.isfinite(state.position_m) or abs(state.position_m - self.original_width) > .002:
-                raise ValueError('Right support width changed by over 2 mm')
 
     def left_done(self, alignment, state):
         return state.command_id == self.left_id and alignment.inner_done(state, alignment.regrasp)

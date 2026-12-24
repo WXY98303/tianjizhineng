@@ -36,7 +36,7 @@ std::unique_ptr<Hardware> make_hardware(const std::string& port, int id, int bau
 class Controller {
 public:
     explicit Controller(std::unique_ptr<Hardware> hardware, double current_threshold_a = 0.5, int motor_id = 0,
-                        double approach = 15., double holding = 30.);
+                        double approach = 15., double holding = 30., double grip_timeout_s = 10.);
     ~Controller();
     Controller(const Controller&) = delete;
     Controller& operator=(const Controller&) = delete;
@@ -48,11 +48,13 @@ public:
     Feedback poll(bool auto_clear_error);
 private:
     using Clock = std::chrono::steady_clock;
-    enum class Grip { Off, Approach, Ramp, Holding, Lost };
+    enum class Grip { Off, Approach, Ramp, Holding, Lost, Empty };
     Grip grip_{Grip::Off};
     Clock::time_point started_{}, ramp_{};
     int settled_{0};
-    double approach_, holding_, output_{0}, contact_m_{0};
+    bool allow_empty_{false};
+    double grip_timeout_s_;
+    double approach_, holding_, output_{0};
     void update_grip(const HardwareState& state);
     void leave_torque();
     void fail_safe() noexcept;

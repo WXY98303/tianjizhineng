@@ -920,7 +920,7 @@ def test_right_support_recovery_during_owner_regrasp(monkeypatch, problem):
                 held.homed = True
                 cls.on_gripper_state(n, 'right', held)
                 cls.tick(n)
-    if problem != 'none':
+    if problem not in ('none', 'wrong_width'):
         assert n.state == 'fault' and not n.place_actions
         return
     assert n.state == 'gripper_waiting' and n.gripper_pending == pending

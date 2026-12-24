@@ -26,6 +26,9 @@ int main() {
                 throw std::runtime_error("right measured width mismatch");
         }
 #endif
+        const double outside = c.telemetry_width(c.closed_angle() + 3.);
+        if (!(outside < 0) || !std::isfinite(outside))
+            throw std::runtime_error("out of table telemetry not preserved");
         for (int i = 0; i <= 1000; ++i) {
             double width = EXPECTED_OPEN_WIDTH*i/1000;
             if (std::abs(c.width(c.angle(width))-width) > 1e-10)

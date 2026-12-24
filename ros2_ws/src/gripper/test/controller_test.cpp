@@ -280,7 +280,7 @@ int main() {
             check(c.command({Action::Enable}).accepted && c.command(close).accepted, "start grip");
             hw->state.motor_current_a = 3.;
             hw->state.position_m = .018;
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 3; ++i)
                 check(!c.sample().torque_holding, "premature confirmation");
             check(hw->output == 15 && hw->holds == 0, "approach override");
             for (int i = 1; i <= 5; ++i) {
@@ -290,21 +290,17 @@ int main() {
             auto held = c.sample();
             check(held.torque_holding && held.command_id == 42 && !held.at_target &&
                   !held.current_limit_reached && !held.holding_position, "torque feedback");
+            // Position, speed and torque telemetry cannot revoke current confirmation.
             hw->state.motor_torque_percent = 0;
-            check(!c.sample().torque_holding && hw->state.enabled, "lost grip");
-            hw->state.position_m = .0018;
-            hw->state.motor_position_rad = 61.5;
-            auto stopped = c.sample();
-            check(stopped.valid && stopped.at_target && !stopped.torque_holding &&
-                  hw->output == 0 && hw->holds == 1 && hw->held_angle == 61.5 &&
-                  hw->moves == 0, "guard after removing part");
+            hw->state.motor_speed_rad_s = 9;
+            hw->state.position_m = -.003;
+            check(c.sample().torque_holding, "position telemetry revoked current hold");
+            hw->state.motor_current_a = 0;
+            check(c.sample().torque_holding && c.sample().torque_holding,
+                  "single current dip revoked hold");
+            check(!c.sample().torque_holding && hw->state.enabled, "sustained low current");
             check(c.command({Action::Move, .04}).accepted && hw->output == 0 &&
                   hw->state.position_m == .04, "release mode");
-            hw->state.motor_current_a = 0;
-            check(c.command(close).accepted, "empty close");
-            hw->state.position_m = .0005;
-            auto empty = c.sample();
-            check(empty.at_target && !empty.torque_holding && hw->output == 0, "empty stop");
             check(c.command({Action::Move, .04}).accepted && c.command(close).accepted, "retry");
             hw->state.error_code = 128;
             check(c.poll(true).error_code == 128 && !hw->state.enabled, "torque fault");
@@ -312,6 +308,32 @@ int main() {
             check(restored.enabled && !restored.target_active && !restored.torque_holding &&
                   c.command(close).accepted, "explicit torque retry after restore");
             check(c.command({Action::Disable}).accepted && !c.sample().target_active, "cancel");
+        }
+        {
+            auto fake = std::make_unique<Fake>();
+            auto* hw = fake.get();
+            Controller c(std::move(fake), 2., 1, 15., 30., .02);
+            c.init(true);
+            check(c.command({Action::Enable}).accepted, "enable empty torque");
+            Command close{Action::TorqueGrip, 0., .01f, 55};
+            close.allow_empty = true;
+            check(c.command(close).accepted, "empty torque command");
+            hw->state.position_m = -.003;
+            hw->state.motor_speed_rad_s = 10.;
+            hw->state.motor_current_a = 1.;
+            check(!c.sample().torque_cycle_completed, "below threshold confirmed contact");
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            auto f = c.sample();
+            check(f.valid && f.enabled && f.target_active && f.torque_cycle_completed &&
+                  !f.torque_holding && hw->output == 0 && hw->moves == 0 && hw->holds == 0,
+                  "empty cycle did not stop torque without position command");
+            check(c.command({Action::Move, .04}).accepted && c.sample().at_target,
+                  "release from uncalibrated reported position");
+            close.allow_empty = false;
+            check(c.command(close).accepted, "helper torque command");
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            check(!c.sample().valid && !hw->state.enabled && hw->output == 0,
+                  "helper falsely accepted empty grip");
         }
         std::cout << "Controller state machine checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

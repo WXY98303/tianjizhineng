@@ -60,11 +60,11 @@ public:
         if (!motor_->refresh_state()) return false;
         const double angle = motor_->get_motor_pos(); // Native SDK radians.
         state.motor_position_rad = angle;
-        state.position_m = calibration_.width(angle);
+        state.position_m = calibration_.telemetry_width(angle);
         state.motor_torque_percent = motor_->get_motor_torque();
         state.motor_current_a = motor_->get_motor_current();
         state.motor_speed_rad_s = motor_->get_motor_spd();
-        state.force_n = calibration_.estimated_force(angle, state.motor_torque_percent);
+        state.force_n = calibration_.estimated_force(std::clamp(angle, 0., calibration_.closed_angle()), state.motor_torque_percent);
         state.error_code = motor_->get_error_id();
         state.enabled = motor_->enabled();
         return true;
@@ -147,7 +147,7 @@ public:
     }
     void hold_position(double angle, float speed_mps) override {
         VendorOutput logs;
-        const double width = calibration_.width(angle);
+        const double width = calibration_.telemetry_width(angle);
         const double speed = calibration_.angular_speed(std::clamp(width, 0.0, calibration_.max_width()), speed_mps);
         motor_->motor_pos_cmd(static_cast<float>(angle), static_cast<float>(speed));
     }

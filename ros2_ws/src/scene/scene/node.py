@@ -699,6 +699,7 @@ class VisionTargets(Node):
         external = step.endswith('_pick_close') or step in (
             'holder_clamp', 'holder_reclamp', 'support_reclamp')
         command.action = GripperCommand.TORQUE_GRIP if external else GripperCommand.MOVE
+        command.allow_empty = step.endswith('_pick_close')
         command.position_m = position
         publisher.publish(command)
         self.gripper_pending = (side, position, step, time.monotonic())

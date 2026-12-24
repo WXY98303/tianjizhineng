@@ -197,7 +197,7 @@ flowchart TD
         OUTSIDE_PRE --> FLANGE_GOAL
         OUTSIDE_PRE -. "拒绝/故障/停止/超时" .-> ERROR
         MOTION_FLOW -- "grasp：A2 或 A3" --> PICK_H["A3 先到高倾角预备位，A2/A3 正面大圆、背面80mm小圆筒高侧（A2含遮挡）<br/>工具Z向下，开合轴X径向偏差0°、±5°、±10°及180°对称，下降保持姿态<br/>A3外夹仅限制尖端Y，左≤H.y+20mm，右≥H.y−20mm<br/>悬停、开度、下探按分支和正背面配置<br/>默认正面高侧上方40mm张开50mm，背面上方30mm张开40mm"]
-        PICK_H --> PICK_DOWN["到高侧下方（默认正面10mm，背面5mm），力矩闭合，力矩保持或闭合至≤2mm均继续"]
+        PICK_H --> PICK_DOWN["到高侧下方（默认正面10mm，背面5mm），力矩闭合，电流阈值确认保持或10秒空夹撤力后继续"]
         PICK_DOWN --> PICK_MOVE["操作臂竖直抬升50mm<br/>两次抬升前检查同一命令的新鲜有效反馈、使能和故障<br/>夹空或闭合后丢失保持仍继续"]
         PICK_MOVE --> PICK_BODY["操作臂到位后躯干竖直上升50mm"]
         PICK_BODY -- "到位" --> PICK_RELEASE["松爪至本次张开宽度，到位后操作臂回pre并同时闭爪至0mm，等待双方到位"] --> A2_BODY
@@ -294,7 +294,7 @@ flowchart TD
         RECLAMP -- "从实测角度继续剩余 J5" --> ALIGN_ROTATE
         PAUSE_J5 -. "未停稳、急停或恢复失败" .-> ERROR
         RECLAMP -. "复夹失败或反馈异常" .-> ERROR
-        ALIGN_ROTATE -. "左爪重新内撑期间，右外夹当前命令128失能" .-> SUPPORT_RECOVER["保留左爪命令，等待内撑确认和右爪清错使能<br/>复核双臂与躯干，右爪复夹确认力矩保持和开度差≤2mm"]
+        ALIGN_ROTATE -. "左爪重新内撑期间，右外夹当前命令128失能" .-> SUPPORT_RECOVER["保留左爪命令，等待内撑确认和右爪清错使能<br/>复核双臂与躯干，右爪复夹确认电流阈值保持，不比较外夹开度"]
         SUPPORT_RECOVER -- "再次确认左内撑、姿态并重建附着" --> ALIGN_EXIT
         SUPPORT_RECOVER -. "恢复失败、停止或超时" .-> ERROR
         ALIGN_ROTATE -. "其他失夹或超限" .-> ERROR
@@ -409,7 +409,7 @@ flowchart TD
     subgraph FEEDBACK["⑬ 全流程反馈、超时与异常出口"]
         direction TB
         STATUS_NOTE["/scene/status 为 String，其 data 是 JSON<br/>默认 2 Hz 持续发布，状态变化时立即发布<br/>运行中 state=running；错误 state=failed 并带 reason<br/>workpieces.left/right 为 front、back 或 null<br/>A1/A2、α 和具体动作写入节点日志"]
-        GRIP_NOTE["释放及普通定位：反馈 valid、enabled、error_code=0<br/>at_target=true，实际与反馈目标距指令目标均≤2 mm<br/>内撑按电流保持或目标开度确认<br/>辅助外夹须 target_active 和 torque_holding<br/>外夹默认15%接近，逐步升至30%保持<br/>遇阻也可触发保持，不能证明实物抓牢"]
+        GRIP_NOTE["释放及普通定位：反馈 valid、enabled、error_code=0<br/>at_target=true，实际与反馈目标距指令目标均≤2 mm<br/>内撑按电流保持或目标开度确认<br/>辅助外夹连续电流达阈值，须 target_active 和 torque_holding<br/>外夹默认15%接近，逐步升至30%保持<br/>遇阻也可触发保持，不能证明实物抓牢"]
         MOTION_NOTE["各运动步骤以对应 task_id 的 completed 推进<br/>夹爪最长等待 15 s；运动终态最长等待 120 s<br/>需要位姿或关节反馈时，缺失/过期即拒绝继续<br/>body_photo1 直线恢复，body_photo2 按六轴关节目标恢复<br/>放置躯干按配置选择直线或PTP"]
         RECONNECT["通信断连：保留当前动作、队列和工件记录<br/>进入 reconnect_waiting，不自动进入下一步"]
         RECONNECT_CMD(["操作员检查后发布 /gento_control/reconnect，Empty"])

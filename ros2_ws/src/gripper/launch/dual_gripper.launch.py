@@ -21,6 +21,7 @@ def generate_launch_description():
     for side in ('left', 'right'):
         defaults[f'{side}_approach_torque_percent'] = '15.0'
         defaults[f'{side}_holding_torque_percent'] = '30.0'
+        defaults[f'{side}_torque_grip_timeout_s'] = '10.0'
     parameters = {'dual_gripper': True,
                   'auto_enable': ParameterValue(LaunchConfiguration('auto_enable'), value_type=bool),
                   'left.calibration_path': calibration,
@@ -34,6 +35,7 @@ def generate_launch_description():
                                   ('current_threshold_a', 'current_threshold_a', float),
                                   ('approach_torque_percent', 'approach_torque_percent', float),
                                   ('holding_torque_percent', 'holding_torque_percent', float),
+                                  ('torque_grip_timeout_s', 'torque_grip_timeout_s', float),
                                   ('speed_mps', 'speed_mps', float)]:
             parameters[f'{side}.{key}'] = ParameterValue(
                 LaunchConfiguration(f'{side}_{suffix}'), value_type=kind)

@@ -10,6 +10,7 @@ struct Command {
     float speed_mps{0.01f};
     std::uint64_t command_id{0};
     double current_threshold_a{0.5};
+    bool allow_empty{false};
 };
 struct Feedback {
     std::uint64_t command_id{0};
@@ -26,6 +27,7 @@ struct Feedback {
     bool at_target{false};
     double current_threshold_a{0.5};
     bool current_limit_reached{false}; // Latched until new MOVE or disable/zero/fault.
+    bool torque_cycle_completed{false};
     bool torque_holding{false};
     bool holding_position{false};
     bool target_active{false};
