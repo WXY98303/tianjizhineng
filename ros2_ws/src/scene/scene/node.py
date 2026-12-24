@@ -25,7 +25,7 @@ from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
 from .action_parameters import grasp_home_lift, pick_settings, pick_move_offset
-from .transition import (Alignment, RightClampRecovery, RightOwnerRecovery,
+from .transition import (Alignment, RightClampRecovery, RightOwnerRecovery, RightPreTurnRecovery,
                          RightSupportRegraspRecovery, handover_steps, other as opposite_arm)
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
@@ -722,6 +722,20 @@ class VisionTargets(Node):
                 if alignment.recovery is not None:
                     alignment.recovery.observe(self, side, message)
                     alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+                    return
+                if (side == 'right' and self.place_active and alignment.owner == 'right'
+                        and self.state == 'next' and self.control_state == 'completed'
+                        and self.place_step is None and self.place_actions
+                        and self.place_actions[0] == ('plan_right_turn', 'right')
+                        and message.valid and message.error_code == 128 and not message.enabled
+                        and 'right' in alignment.states
+                        and message.command_id == alignment.states['right'][1].command_id):
+                    alignment.recovery = RightPreTurnRecovery(self)
+                    alignment.recovery_count += 1
+                    alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+                    self.state = 'alignment_recovery'
+                    self.report('alignment_pre_turn_recovery_started', command_id=message.command_id,
+                                recovery_count=alignment.recovery_count, error_code=128)
                     return
                 # A late callback must not erase a timeout between timer ticks.
                 if monitoring:

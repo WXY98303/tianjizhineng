@@ -1006,3 +1006,55 @@ def test_external_clamp_continues_on_holding_output_without_current_confirmation
     state.torque_cycle_completed = False
     cls.on_gripper_state(n, helper, state)
     assert n.state == 'fault'
+
+
+@pytest.mark.parametrize('problem', ['none', 'moved', 'clear_timeout', 'regrip_fault', 'wrong_id', 'stop'])
+def test_right_overload_after_align_owner_recovers_before_turn(monkeypatch, problem):
+    cls, n, sent, reports = photo2_right_scene(monkeypatch)
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.place_step == ('align_owner', 'right'):
+            break
+    step(cls, n, sent, 60)  # Completed align_owner, original plan is still queued.
+    a = n.alignment
+    assert n.state == 'next' and n.place_actions[0] == ('plan_right_turn', 'right')
+    original = n.workpiece_attachments['right']
+    old_id = a.states['right'][1].command_id
+    fault = grip(old_id, .0218)
+    fault.error_code, fault.enabled, fault.target_active = 128, False, False
+    cls.on_gripper_state(n, 'right', fault)
+    assert n.state == 'alignment_recovery'
+    assert not any(topic == 'pause' for topic, _ in sent)
+    if problem == 'stop':
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='stopped', task_id='stop'))))
+        assert n.state == 'fault'
+        return
+    if problem == 'clear_timeout':
+        a.recovery.started -= 7.
+        cls.tick(n)
+        assert n.state == 'fault'
+        return
+    cleared = grip(old_id, .0218)
+    cleared.homed, cleared.target_active, cleared.at_target = True, False, False
+    cls.on_gripper_state(n, 'right', cleared)
+    cls.on_gripper_state(n, 'left', grip(a.recovery.left_id, 0.))
+    if problem == 'moved':
+        n.joints['left'] = (1.,)*7
+    cls.tick(n)
+    if problem == 'moved':
+        assert n.state == 'fault'
+        return
+    assert sent[-1][0] == 'right_gripper' and sent[-1][1].action == 0
+    assert sent[-1][1].position_m == a.regrasp
+    held = grip(old_id + (2 if problem == 'wrong_id' else 1), .026, True)
+    held.homed = True
+    if problem == 'regrip_fault':
+        held.error_code, held.enabled = 128, False
+    cls.on_gripper_state(n, 'right', held)
+    if problem in ('wrong_id', 'regrip_fault'):
+        assert n.state == 'fault'
+        return
+    cls.tick(n)
+    assert a.recovery is None and a.turn_grip_id == held.command_id
+    assert n.place_step == ('turn_right_j5', 'right')
+    assert n.workpiece_attachments['right'] == original

@@ -629,3 +629,42 @@ class RightOwnerRecovery(RightClampRecovery):
             a.turn_points.insert(0, a.owner_j5)
         a.owner_j5 = j5
         a.turn_grip_id = right.command_id
+
+
+class RightPreTurnRecovery(RightOwnerRecovery):
+    """Regrip at rest after align_owner, before planning the right J5 turn."""
+
+    def __init__(self, node):
+        RightClampRecovery.__init__(self, node)
+        a = node.alignment
+        if not node.place_actions or node.place_actions[0] != ('plan_right_turn', 'right'):
+            raise ValueError('Missing pre-turn plan for recovery')
+        right = a.feedback('right')
+        self.old_id = right.command_id
+        self.original_width = right.position_m
+        self.target, self.step = a.regrasp, 'turn_right_regrasp'
+        self.left_id = a.feedback('left').command_id
+        self.left_joints = node.current_arm_joints('left')
+        self.right_joints = node.current_arm_joints('right')
+        self.body_joints = node.current_body_joints()
+        self.task = node.last_task_id
+        self.paused = True  # align_owner has already completed, no active trajectory to pause.
+        self.check_pose(node)
+
+    def check_pose(self, node):
+        for current, expected, size in (
+                (node.current_arm_joints('left'), self.left_joints, 7),
+                (node.current_arm_joints('right'), self.right_joints, 7),
+                (node.current_body_joints(), self.body_joints, 6)):
+            if (current is None or expected is None or len(current) != size or len(expected) != size or
+                    not all(map(math.isfinite, (*current, *expected))) or
+                    any(abs(x-y) > .005 for x, y in zip(current, expected))):
+                raise ValueError('Missing joints or motion during pre-turn recovery')
+        return node.current_arm_joints('right')[4]
+
+    def resume(self, node, right, j5):
+        if not node.place_actions or node.place_actions[0] != ('plan_right_turn', 'right'):
+            raise ValueError('Unexpected pre-turn recovery sequence')
+        # Keep the attachment and let the original planner compute its turn once.
+        node.alignment.turn_grip_id = right.command_id
+        return True
