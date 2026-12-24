@@ -287,7 +287,7 @@ flowchart TD
         ALIGN_EXIT --> SECOND_WAIT_STATE --> PHOTO_REQUEST
         ALIGN_CLAMP -. "空夹或异常" .-> ERROR
         ALIGN_CLAMP -. "右臂带件转J5，含续转时右爪128失能" .-> OWNER_PAUSE["匹配任务暂停停稳，清错、使能、零位及位姿检查"]
-        ALIGN_CLAMP -. "右align_owner完成后，J5规划前，同命令128失能" .-> PRE_TURN_RECOVER["静止等待清错使能，复核双臂和躯干<br/>重新内撑，确认电流保持及原开度±2mm<br/>保留附着关系，继续原J5规划"]
+        ALIGN_CLAMP -. "左/右align_owner完成后，J5规划前，持件爪同命令128失能" .-> PRE_TURN_RECOVER["静止等待清错使能，复核双臂和躯干<br/>重新内撑，确认电流保持及原开度±2mm<br/>保留附着关系，继续原J5规划"]
         PRE_TURN_RECOVER -. "超时/故障/移动/停止" .-> ERROR
         OWNER_PAUSE --> OWNER_RETRY["右爪重新内撑一次，确认电流保持及故障前开度±2mm"]
         OWNER_RETRY -- "续转至原目标，再进行辅助外夹" --> ALIGN_CLAMP

@@ -465,13 +465,15 @@ class RightClampRecovery:
                 stamp, _ = a.states[side]
                 if stamp <= self.started or now - stamp >= a.GRIPPER_TIMEOUT_S:
                     return False
-        left = a.feedback('left')
-        right = a.feedback('right')
-        self.observe(node, 'left', left)
-        self.observe(node, 'right', right)
+        owner = getattr(self, 'side', 'right')
+        helper = other(owner)
+        left = a.feedback(helper)
+        right = a.feedback(owner)
+        self.observe(node, helper, left)
+        self.observe(node, owner, right)
         j5 = self.check_pose(node)
         if self.sent is None:
-            if not node.send_gripper('right', self.target, self.step):
+            if not node.send_gripper(owner, self.target, self.step):
                 raise ValueError('Cannot request right reclamp')
             node.state = 'alignment_recovery'
             self.sent = now
@@ -486,7 +488,8 @@ class RightClampRecovery:
         node.last_task_id = self.task
         node.waiting_task_id = None
         a.recovery = None
-        node.report('alignment_right_reclamped', command_id=right.command_id, j5_rad=j5, step=self.step)
+        node.report('alignment_owner_reclamped' if hasattr(self, 'side') else 'alignment_right_reclamped',
+                    arm=owner, command_id=right.command_id, j5_rad=j5, step=self.step)
         return True
 
     def resume(self, node, right, j5):
@@ -631,40 +634,72 @@ class RightOwnerRecovery(RightClampRecovery):
         a.turn_grip_id = right.command_id
 
 
-class RightPreTurnRecovery(RightOwnerRecovery):
-    """Regrip at rest after align_owner, before planning the right J5 turn."""
+class OwnerPreTurnRecovery(RightClampRecovery):
+    """Regrip either owner at rest after align_owner, before planning J5."""
+
+    recovered_hold = staticmethod(Alignment.current_hold)
 
     def __init__(self, node):
-        RightClampRecovery.__init__(self, node)
+        super().__init__(node)
         a = node.alignment
-        if not node.place_actions or node.place_actions[0] != ('plan_right_turn', 'right'):
+        self.side = a.owner
+        self.plan = (f'plan_{self.side}_turn', self.side)
+        if not node.place_actions or node.place_actions[0] != self.plan:
             raise ValueError('Missing pre-turn plan for recovery')
-        right = a.feedback('right')
-        self.old_id = right.command_id
-        self.original_width = right.position_m
-        self.target, self.step = a.regrasp, 'turn_right_regrasp'
-        self.left_id = a.feedback('left').command_id
-        self.left_joints = node.current_arm_joints('left')
-        self.right_joints = node.current_arm_joints('right')
-        self.body_joints = node.current_body_joints()
+        owner = a.feedback(self.side)
+        self.old_id, self.original_width = owner.command_id, owner.position_m
+        self.target, self.step = a.regrasp, f'turn_{self.side}_regrasp'
+        self.helper_id = a.feedback(other(self.side)).command_id
+        left, right, body = (node.current_arm_joints('left'), node.current_arm_joints('right'),
+                             node.current_body_joints())
+        self.left_joints = tuple(left) if left is not None else None
+        self.right_joints = tuple(right) if right is not None else None
+        self.body_joints = tuple(body) if body is not None else None
         self.task = node.last_task_id
-        self.paused = True  # align_owner has already completed, no active trajectory to pause.
+        self.paused = True
         self.check_pose(node)
 
+    def observe(self, node, side, state):
+        if not state.valid:
+            raise ValueError('Invalid feedback during pre-turn recovery')
+        if side != self.side:
+            if (not state.enabled or state.error_code or state.command_id != self.helper_id or
+                    not math.isfinite(state.position_m)):
+                raise ValueError('Helper gripper changed during pre-turn recovery')
+            return
+        if (not self.cleared and state.command_id == self.old_id and
+                state.error_code == 128 and not state.enabled):
+            return
+        if state.error_code or not state.enabled or not state.homed:
+            raise ValueError('Owner gripper did not recover or faulted again')
+        if state.command_id == self.old_id and not state.target_active:
+            if not self.cleared:
+                node.report('alignment_owner_gripper_cleared', arm=self.side, task_id=self.task)
+            self.cleared = True
+            return
+        if self.sent is None or state.command_id != self.old_id + 1:
+            raise ValueError('Unexpected owner command during pre-turn recovery')
+        if not self.recovered_hold(state) and (state.at_target or state.current_limit_reached):
+            raise ValueError('Owner regrip did not establish current hold')
+        if self.recovered_hold(state) and (not math.isfinite(state.position_m) or
+                abs(state.position_m - self.original_width) > .002):
+            raise ValueError('Recovered owner grip differs from original width by over 2 mm')
+
     def check_pose(self, node):
-        for current, expected, size in (
-                (node.current_arm_joints('left'), self.left_joints, 7),
-                (node.current_arm_joints('right'), self.right_joints, 7),
-                (node.current_body_joints(), self.body_joints, 6)):
+        joints = {}
+        for side, expected, size in (('left', self.left_joints, 7),
+                                     ('right', self.right_joints, 7),
+                                     ('body', self.body_joints, 6)):
+            current = node.current_body_joints() if side == 'body' else node.current_arm_joints(side)
             if (current is None or expected is None or len(current) != size or len(expected) != size or
                     not all(map(math.isfinite, (*current, *expected))) or
                     any(abs(x-y) > .005 for x, y in zip(current, expected))):
                 raise ValueError('Missing joints or motion during pre-turn recovery')
-        return node.current_arm_joints('right')[4]
+            joints[side] = current
+        return joints[self.side][4]
 
-    def resume(self, node, right, j5):
-        if not node.place_actions or node.place_actions[0] != ('plan_right_turn', 'right'):
+    def resume(self, node, owner, j5):
+        if not node.place_actions or node.place_actions[0] != self.plan:
             raise ValueError('Unexpected pre-turn recovery sequence')
-        # Keep the attachment and let the original planner compute its turn once.
-        node.alignment.turn_grip_id = right.command_id
+        node.alignment.turn_grip_id = owner.command_id
         return True
