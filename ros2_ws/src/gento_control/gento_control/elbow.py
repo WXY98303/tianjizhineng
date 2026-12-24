@@ -94,7 +94,7 @@ def geometry_points(joints, model, offset_m):
 def tip_limit_y(arm, position2_y_m, constraint=None):
     limit_y(arm, position2_y_m)  # Validate side and original MQTT coordinate.
     reference = constraint_reference(position2_y_m, constraint)
-    margin = .02 if constraint is not None else 0.  # A1 stops at raw position2.y; A2 keeps high-side clearance.
+    margin = .02 if constraint is not None else .01  # A1: 1cm tolerance; A2/A3: existing high-side clearance.
     return reference + (margin if arm == 0 else -margin)
 
 

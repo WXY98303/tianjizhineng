@@ -25,9 +25,9 @@ def test_tool_tip_position2_boundary_is_inclusive(arm):
     sign=1. if arm==0 else -1.
     q=[0.]*7;q[6]=-sign*90.
     p2=sign*.287
-    assert tip_limit_y(arm,p2)==pytest.approx(sign*.287)
+    assert tip_limit_y(arm,p2)==pytest.approx(sign*.297)
     assert tip_allowed(q,model(),arm,p2,.20)
-    assert not tip_allowed(q,model(sign*.00001),arm,p2,.20)
+    assert not tip_allowed(q,model(sign*.01001),arm,p2,.20)
     # The actual workpiece position is inside the tip boundary.
     assert tip_allowed([0.]*7,model(p2),arm,p2,.20)
 
@@ -49,7 +49,7 @@ def test_tip_uses_body_frame_rotation_and_reports_both_limits():
     assert tool_tip([0.]*7,m,.20)==pytest.approx([.9736,0.,0.])
     info=check_path([[0.]*7],model(),0,.1,.20)
     assert info['limit_y_m']==pytest.approx(.07)
-    assert info['tool_tip']['limit_y_m']==pytest.approx(.1)
+    assert info['tool_tip']['limit_y_m']==pytest.approx(.11)
     assert info['tool_tip']['endpoint_m']==pytest.approx([0.,0.,.9736])
 
 
@@ -59,16 +59,20 @@ def test_missing_or_invalid_tool_offset_cannot_disable_tip_check(offset):
         check_path([],model(),0,.3,offset)
 
 @pytest.mark.parametrize('arm',[0,1])
-def test_a1_removed_two_cm_allowance_but_a2_keeps_it(arm):
+def test_a1_one_cm_tolerance_and_a2_clearance(arm):
     sign=1. if arm==0 else -1.
     q=[0.]*7;q[6]=-sign*90.
-    p2=sign*.277  # Actual tip is sign*0.287: 1cm beyond the A1 boundary.
+    p2=sign*.277  # Tip is exactly 1cm beyond raw position2.y.
     assert allowed(q,model(),arm,p2)
-    assert tip_limit_y(arm,p2)==pytest.approx(p2)
-    assert not tip_allowed(q,model(),arm,p2,.20)
+    assert tip_limit_y(arm,p2)==pytest.approx(sign*.287)
+    assert tip_allowed(q,model(),arm,p2,.20)
+    check_path([q],model(),arm,p2,.20)
+    outside=model(sign*.00001)
+    assert not tip_allowed(q,outside,arm,p2,.20)
     with pytest.raises(ValueError,match='tool-tip Y constraint failed at point 0'):
-        check_path([q],model(),arm,p2,.20)
-    profile={'mode':'a3_high_side','high_side_y_m':p2}
-    assert tip_limit_y(arm,p2,profile)==pytest.approx(sign*.297)
-    assert tip_allowed(q,model(),arm,p2,.20,profile)
-    check_path([q],model(),arm,p2,.20,profile)
+        check_path([q],outside,arm,p2,.20)
+    for mode in ('a3_high_side','a3_pick_tip_only'):
+        profile={'mode':mode,'high_side_y_m':p2}
+        assert tip_limit_y(arm,p2,profile)==pytest.approx(sign*.297)
+        assert tip_allowed(q,outside,arm,p2,.20,profile)
+        check_path([q],outside,arm,p2,.20,profile)

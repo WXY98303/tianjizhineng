@@ -59,7 +59,7 @@ flowchart TD
         ELBOW_EXCEPTION{"原始position2仅Y越界且X范围内<br/>α≤outside_grasp_tilt_threshold_deg（默认40°）？<br/>原始+Z投影θ：负Y为178°以上或2°以下（镜像正Y配置），正Y为358°以上或182°以下（含端点，photoN_A1.yaml可配）"}
         ELBOW_EXCEPTION -- "是：无遮挡" --> ELBOW_A1
         ELBOW_EXCEPTION -- "是：遮挡" --> ELBOW_OCCLUDED
-        ELBOW_A1["A1，按position1.Y同侧选臂<br/>接近/进给/回退：左肘Y≤position2.y−0.03m，右肘Y≥position2.y+0.03m<br/>另检查尖端：左Y≤position2.y，右Y≥position2.y<br/>当前暂定3cm，仅约束第4关节旋转中心<br/>过滤逆解候选，边界取本条原始MQTT position2.y<br/>下发前整段轨迹检查，违反即拒绝"]
+        ELBOW_A1["A1，按position1.Y同侧选臂<br/>接近/进给/回退：左肘Y≤position2.y−0.03m，右肘Y≥position2.y+0.03m<br/>另检查尖端：左Y≤position2.y+0.01m，右Y≥position2.y−0.01m<br/>当前暂定3cm，仅约束第4关节旋转中心<br/>过滤逆解候选，边界取本条原始MQTT position2.y<br/>下发前整段轨迹检查，违反即拒绝"]
         ELBOW_A1 --> TARGET_STAGE
         ELBOW_OCCLUDED["启用相同肘部约束，沿用遮挡A1释放复拍"]
         ELBOW_OCCLUDED --> OCCLUDED_A1
@@ -184,7 +184,7 @@ flowchart TD
         P2_VALID{"position2 存在且非全零？"}
         NO_P2(["仅 A1 可到达此出口：position1 完成后结束<br/>不发送夹爪命令、不自动附着、不进入完整回退<br/>未取得本轮抓取成功结果"])
         P2_INTERVAL["等待 interval，默认 1.0 s"]
-        MOVE_P2["A1：保持成功目标姿态直线到position2<br/>未执行时规划点数或预计时长超限，可在position1换姿重试，和逆解重试共用次数<br/>仅Y越界例外继续限制左肘Y≤position2.y−0.03m、右肘Y≥position2.y+0.03m<br/>同时检查工具尖端左Y≤position2.y、右Y≥position2.y"]
+        MOVE_P2["A1：保持成功目标姿态直线到position2<br/>未执行时规划点数或预计时长超限，可在position1换姿重试，和逆解重试共用次数<br/>仅Y越界例外继续限制左肘Y≤position2.y−0.03m、右肘Y≥position2.y+0.03m<br/>同时检查工具尖端左Y≤position2.y+0.01m、右Y≥position2.y−0.01m"]
         P2_RESULT{"position2 运动结果？"}
         P2_RETRY{"仅 A1：尚未运动且为可重试 IK / 限位拒绝？<br/>允许工具 Z 旋转，且重试未满 4 次？"}
         P2_REPLAN["在 position1 处尝试下一个局部 Z 角<br/>回到更新后的 position1 目标<br/>再等待 interval 并重新规划 position2"]

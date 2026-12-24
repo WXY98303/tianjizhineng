@@ -19,7 +19,7 @@
 - 2026-12-09仅Y越界高倾角正面：原始position2.X范围内含边界、Y严格越界、无遮挡正面、α>outside_grasp_tilt_threshold_deg（默认45°），沿用A2选臂/第二件跳过/躯干准备。到最终操作臂outside_grasp_left/right_high_inclination并等完成，夹爪0mm到位，读取新鲜实际法兰姿态保持不变，工具尖端目标T为真实高侧H水平向内1cm（T.XY=H.XY+inset×(nx,ny)/h，T.Z=H.Z，outside_a2_high_side_inset_m默认0.010m），先直线到T正上方3cm，再同XY/首段姿态下降到T；H.XY=position2.XY−r×nz×(nx,ny)/h，H.Z=position2.Z+r×h（n朝上、h=hypot(nx,ny)、r默认81mm），不再水平外退或取圆心Z+2/5cm。两段均成功后按新鲜七轴反馈仅J7=0，其余六轴保持；target_joints_elbow新String接口规划全关节轨迹并检查高侧Y约束含起点。H_y真实边沿，左肘Y<H_y−3cm/尖端Y≤H_y+2cm，右镜像。J7完成后pre→0mm→body_photo→grasp复拍，不附着计数；本分支取消八段拨动及姿态重试，范围内普通A2不变。预备位/pre/躯干沿用原控制；直线未执行的IK拒绝按最新记录回pre/body_photo；其他直线/J7拒绝或运行失败中止，不自动复拍；缺反馈拒绝继续。Y限制不等于完整护栏碰撞模型。 本分支躯干X专用阈值outside_a2_body_x_mid_threshold_m=0.70、outside_a2_body_x_forward_threshold_m=0.84，按原始position2.X在70～84cm含边界前移10cm，>84cm前移25cm；距离复用原body_x_*，原53cm后移规则保留，普通A1/范围内A2分界不变。
 - 工件矩形范围只使用原始MQTT position2.x/y（含边界），缺失/全零position2拒绝，不回退position1；特殊仅Y越界例外的X/Y条件也按position2。此变更不改选臂、第二件跳过或躯干平移：A1选臂/跳过仍用position1.Y，A2/A3用position2.Y；A1/A3躯干X仍用position1.X，A2用position2.X。
 
-- 2026-12-09新增优先例外：原始position2仅Y越界且X范围内、α≤outside_grasp_tilt_threshold_deg（默认45°），原始局部+Z投影方位角（+X=0°，朝+Y逆时针）正Y由A1.yaml配置（当前−2～182°），负Y关于底座X镜像时走同侧A1，四类正背面/遮挡均适用。仅接近/进给/回退过滤逆解并检查整段轨迹，左肘Y≤原始position2.y−0.03m、右肘Y≥原始position2.y+0.03m；另检查工具尖端左Y≤position2.y、右Y≥position2.y（使用实际局部Z工具偏移）；起点越限也拒绝。A3已删除；另有下述仅Y越界受限A2例外，两项例外外的越界目标忽略并发送no；pre/躯干/交接/home沿用原流程。
+- 2026-12-09新增优先例外：原始position2仅Y越界且X范围内、α≤outside_grasp_tilt_threshold_deg（默认45°），原始局部+Z投影方位角（+X=0°，朝+Y逆时针）正Y由A1.yaml配置（当前−2～182°），负Y关于底座X镜像时走同侧A1，四类正背面/遮挡均适用。仅接近/进给/回退过滤逆解并检查整段轨迹，左肘Y≤原始position2.y−0.03m、右肘Y≥原始position2.y+0.03m；另检查工具尖端左Y≤position2.y+0.01m、右Y≥position2.y−0.01m（使用实际局部Z工具偏移）；起点越限也拒绝。A3已删除；另有下述仅Y越界受限A2例外，两项例外外的越界目标忽略并发送no；pre/躯干/交接/home沿用原流程。
 
 - `run_all_*` 与单独 `scripts/run_scene.sh` 启动时，scene 默认均订阅 MQTT `vs/workpiece/6d_pose`。处理非 retained 的 `无遮挡正面`、`无遮挡背面`，以及范围内的 `有遮挡正面`、`有遮挡背面`；忽略 `竖直`；`position2.X/Y` 按 `config/workpieceRange.yaml`（含边界）分流：越界先判断仅Y越界A1/A2例外，其余四类标签任意有效倾角均忽略并向waitingforphoto发送非retained纯文本no，不运动、不发送grasp，保持等待与持件计数；第一条、第二条及 A2 复拍均检查。自动抓取须有有效 `position1`、`position2`。
 - 目标范围检查后，以 MQTT 工件局部 Z 在 `body_base` 中与世界 Z 的较小夹角 α（0°～90°，朝上/下均视为平放）分流；`grasp_tilt_threshold_deg` 在 scene launch 默认 20.0°。正常标签范围内且 α<阈值为 A1，范围内 α≥阈值为普通 A2，越界保留仅Y越界A1/A2例外，其余忽略并发送no，日志记录 flow 和 tilt_deg。A2 沿用本轮选臂、第二件跳过与背面首件先交接规则，要求有效 position2；普通A2保留J6左−0.5/右+0.5及其他五轴保持的准备和position2.X前移规则；改0mm闭合，从162mm圆形工件高侧边沿外20mm、圆心上方40mm高度水平向低侧拨动150mm，完成后直接J4+0.25/pre/夹爪0/body_photo复拍。A2 不附着、不计数；保留已有工件及第一/第二件等待阶段，可连续 A2，直至新目标走 A1。
@@ -47,6 +47,11 @@
 - 用户通常用中文交流。变更后说明改了什么、怎样验证、是否部署；没有实测就明确写未实测。
 
 ## 最近交接记录
+
+### 2026-12-24：A1尖端Y增加1cm容差
+
+- 按用户确认，右尖端Y≥原始position2.y−0.01m、左≤position2.y+0.01m，统一用于逆解及轨迹检查，修正回退起步边界过严；肘部/A2/A3边界不变，同步流程图文。归档12月23日两条。
+- 控制包127项测试通过，含左右容差边界及越界拒绝。未部署tianji、未实机验证，原现场超限量日志不足，待实测回退。
 
 ### 2026-12-24：背面交接后空臂返回姿态
 
@@ -163,14 +168,6 @@
 
 - 左爪owner_regrasp期间右外夹128失能，清错使能、确认左内撑和姿态后复夹，电流保持且开度差≤2mm才续原步骤。归档12月21日抬升记录。
 - 构建及29项通过，提交版1303通过、原1失败，工作区1291通过、原13失败。未部署tianji，待实测，128根因和掉件检测未解决。
-
-### 2026-12-23：去掉回零X区间限制
-
-- 按要求取消回零规划和反馈的起终点X范围，保留分段到位检查。构建、安装比对及64项通过，现场角度回放X到−124.24mm。未部署tianji，未实测稳定性。归档拍照配置拆分记录。
-
-### 2026-12-23：J4优先分段回零
-
-- 按优化.md，J4、J3依次到初值2/3，再依次到1/3，逐段确认0.5秒后最终同步归零。保留全程X保护，Photo2转腰样例第二段越界，执行前拒绝。构建、安装比对及63项通过。未部署tianji，未实测整机稳定性。
 
 ### 2026-11-24～25：历史记录归档
 

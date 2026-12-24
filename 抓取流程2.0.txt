@@ -120,9 +120,9 @@ grasp_require_s6_ready默认false，跳过/ready到站检查；设true才异步�
 仅此分支的接近、进给和抓取/遮挡回退限制第4关节旋转中心：左肘Y≤position2.y−0.03m，右肘Y≥position2.y+0.03m，坐标系body_base。
 动态边界始终取本条原始MQTT的position2.y（body_base，单位m），接近、进给、重试及回退共用；不取position1、法兰补偿目标或回退点的Y。该分支缺少有效非全零position2时拒绝执行，不再使用固定28cm兜底。
 新增工具尖端Y约束：沿用特殊仅Y越界A1的接近、进给、旋转重试和抓取/遮挡回退，同一条目标同时满足肘部与尖端限制。
-尖端左臂Y≤原始position2.y，右臂Y≥原始position2.y；原肘部左Y≤position2.y−0.03m、右Y≥position2.y+0.03m保持不变。
+尖端左臂Y≤原始position2.y+0.01m，右臂Y≥原始position2.y−0.01m；原肘部左Y≤position2.y−0.03m、右Y≥position2.y+0.03m保持不变。
 尖端位置由逆解关节角正解到法兰，再沿法兰局部Z使用本条scene配置tool_tip_offset_z_m换算，转换到body_base。不能用法兰中心或世界Z偏移替代；不得缺省工具偏移而绕过检查。
-每个逆解候选及下发前整段轨迹（含起点）都检查两种限制；任何一项越限则换候选或拒绝，不上传越限轨迹。正常抓取尖端终点position2.y即为允许包含的尖端边界。
+每个逆解候选及下发前整段轨迹（含起点）都检查两种限制；任何一项越限则换候选或拒绝，不上传越限轨迹。正常抓取尖端终点position2.y距允许包含的尖端边界有1cm容差。
 原pre、同侧outside_grasp关节预备位、躯干、交接、home及其他分支的适用范围不变。当前工具尖端2cm修改仅完成本地验证，已部署到tianji（2026-12-09）、未实机验证。
 当前暂定Y向间距为3cm：这是第4关节旋转中心相对本条工件position2.y的坐标约束，不是电机外壳到边框的实测净距。后续按实测需要调整；本次仍使用0.03m。例：左臂position2.y=+0.35m时肘部Y≤+0.32m；右臂position2.y=−0.35m时肘部Y≥−0.32m。
 逆解过滤越限候选并搜索其他解；下发前检查整段轨迹（含起点），越限即拒绝，不上传轨迹。模型或参数读取失败不降级为无约束运动。
@@ -275,3 +275,5 @@ A1候选选优计算提速（2026-12-10，本地修改尚未部署）
 A1抓取回退后的躯干J4避让由a1_body_j4_clearance_rad控制，为相对当前反馈角度的增量。设0时不将body_j4_clearance加入动作队列，直接继续手臂pre及恢复拍照位，不读取或发送该步躯干关节目标。
 
 背面交接进入调姿前，接收臂handover_retreat完成，原持件臂执行handover_return，目标分别使用workpiece_transition.yaml的left_handover_return_joints/right_handover_return_joints。默认J1～J7为[0,0,0,−1.57,0,0,0]rad。只移动已释放工件的原持件臂，完成后接收臂直达left/right_workpiece_transition。首件、放完首件后的剩余件及左右方向共用；关闭调姿的双臂pre与调姿收尾pre保持原流程。
+
+2026-12-24：特殊A1尖端Y边界增加左右对称1cm容差，接近/进给/回退及候选评分共用；肘部3cm和A2/A3高侧2cm规则不变。本次未部署tianji、未实机验证。
