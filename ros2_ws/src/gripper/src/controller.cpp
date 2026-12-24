@@ -96,7 +96,7 @@ void Controller::update_grip(const HardwareState& s) {
         if (fraction <= 0) return;
         ramp_ = now;
         output_ = std::min(holding_, output_ + (holding_ - approach_) * fraction);
-        hardware_->torque(output_);
+        hardware_->torque(torque_direction_ * output_);
     }
 }
 
@@ -183,6 +183,7 @@ Feedback Controller::sample() {
     f.target_position_m = target_m_;
     f.torque_cycle_completed = f.valid && f.enabled && (grip_ == Grip::Holding || grip_ == Grip::Empty ||
         (allow_empty_ && grip_ == Grip::Ramp && output_ == holding_));
+    f.torque_expanding = f.valid && f.enabled && grip_ != Grip::Off && torque_direction_ < 0;
     f.torque_holding = f.valid && f.enabled && grip_ == Grip::Holding;
     f.holding_position = f.valid && f.enabled && current_limit_reached_ && target_valid_;
     f.at_target = grip_ == Grip::Off && f.valid && f.error_code == 0 && f.enabled && target_valid_ &&
@@ -239,7 +240,7 @@ Result Controller::command(const Command& cmd) {
     if (cmd.action == Action::SetCurrentThreshold &&
         (!std::isfinite(cmd.current_threshold_a) || cmd.current_threshold_a <= 0))
         return {false, "current threshold must be finite and positive"};
-    if ((cmd.action == Action::Move || cmd.action == Action::TorqueGrip) &&
+    if ((cmd.action == Action::Move || cmd.action == Action::TorqueGrip || cmd.action == Action::TorqueExpand) &&
         (!std::isfinite(cmd.position_m) || cmd.position_m < hardware_->min_position_m() ||
          cmd.position_m > hardware_->max_position_m() ||
          !std::isfinite(cmd.speed_mps) || cmd.speed_mps <= 0))
@@ -291,10 +292,12 @@ Result Controller::command(const Command& cmd) {
                 }
                 break;
             case Action::TorqueGrip:
+            case Action::TorqueExpand:
                 if (!homed_ || !f.enabled || grip_ != Grip::Off)
                     return {false, "torque grip requires enabled, homed gripper"};
                 hardware_->enable_torque();
-                hardware_->torque(approach_);
+                torque_direction_ = cmd.action == Action::TorqueExpand ? -1 : 1;
+                hardware_->torque(torque_direction_ * approach_);
                 allow_empty_ = cmd.allow_empty;
                 output_ = approach_;
                 settled_ = 0;

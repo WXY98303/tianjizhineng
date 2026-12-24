@@ -52,6 +52,7 @@ private:
     Grip grip_{Grip::Off};
     Clock::time_point started_{}, ramp_{};
     int settled_{0};
+    int torque_direction_{1};
     bool allow_empty_{false};
     double grip_timeout_s_;
     double approach_, holding_, output_{0};

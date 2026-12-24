@@ -175,7 +175,8 @@ class Alignment:
 
     @staticmethod
     def current_hold(state):
-        return state.target_active and state.current_limit_reached and state.holding_position
+        return ((state.target_active and state.current_limit_reached and state.holding_position) or
+                (getattr(state, 'torque_expanding', False) and Alignment.torque_hold(state)))
 
     @staticmethod
     def inner_done(state, target):
@@ -603,7 +604,8 @@ class RightOwnerRecovery(RightClampRecovery):
                 raise ValueError('Unexpected left gripper change during right turn recovery')
             return
         super().observe(node, side, state)
-        if state.command_id == self.old_id + 1 and node.alignment.current_hold(state):
+        if (state.command_id == self.old_id + 1 and node.alignment.current_hold(state)
+                and not getattr(state, 'torque_expanding', False)):
             if not math.isfinite(state.position_m) or abs(state.position_m - self.original_width) > .002:
                 raise ValueError('Recovered right inner grip differs from original width by over 2 mm')
 
@@ -682,7 +684,7 @@ class OwnerPreTurnRecovery(RightClampRecovery):
             raise ValueError('Unexpected owner command during pre-turn recovery')
         if not self.recovered_hold(state) and (state.at_target or state.current_limit_reached):
             raise ValueError('Owner regrip did not establish current hold')
-        if self.recovered_hold(state) and (not math.isfinite(state.position_m) or
+        if (not getattr(state, 'torque_expanding', False) and self.recovered_hold(state)) and (not math.isfinite(state.position_m) or
                 abs(state.position_m - self.original_width) > .002):
             raise ValueError('Recovered owner grip differs from original width by over 2 mm')
 

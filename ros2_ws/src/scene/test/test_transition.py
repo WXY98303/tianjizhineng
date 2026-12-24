@@ -124,7 +124,8 @@ def step(cls, n, sent, task, miss=False):
     elif n.state == 'gripper_waiting':
         arm, target, kind, stamp = n.gripper_pending
         n.gripper_pending = (arm, target, kind, stamp - 1.)
-        assert sent[-1][1].action == (6 if kind == 'holder_clamp' else 0)
+        assert sent[-1][1].action == (6 if kind == 'holder_clamp' else
+                                        7 if kind == 'owner_regrasp' or 'handover_grasp' in kind else 0)
         hold = (kind == 'holder_clamp' and not miss) or kind == 'owner_regrasp' or 'handover_grasp' in kind
         cls.on_gripper_state(n, arm, grip(n.alignment.states[arm][1].command_id + 1, .021 if hold else target,
                                          hold and kind != 'holder_clamp', hold and kind == 'holder_clamp'))
@@ -1047,10 +1048,14 @@ def test_owner_overload_after_align_owner_recovers_before_turn(monkeypatch, prob
     if problem == 'moved':
         assert n.state == 'fault'
         return
-    assert sent[-1][0] == owner + '_gripper' and sent[-1][1].action == 0
+    assert sent[-1][0] == owner + '_gripper' and sent[-1][1].action == 7
     assert sent[-1][1].position_m == a.regrasp
     held = grip(old_id + (2 if problem == 'wrong_id' else 1), .026, True)
     held.homed = True
+    if problem == 'none':
+        held.torque_expanding = held.torque_cycle_completed = True
+        held.position_m = .040
+        held.at_target = held.current_limit_reached = held.holding_position = False
     if problem == 'regrip_fault':
         held.error_code, held.enabled = 128, False
     cls.on_gripper_state(n, owner, held)
@@ -1090,3 +1095,35 @@ def test_large_right_owner_turn_uses_one_absolute_target(monkeypatch, start_deg)
     assert n.place_step == ('align_helper', 'left')
     assert sum(event == 'place_step_sent' and info['step'] == 'turn_right_j5'
                for event, info in reports) == 1
+
+
+@pytest.mark.parametrize('owner', ['left', 'right'])
+def test_torque_inner_regrasp_confirms_without_position_hold(monkeypatch, owner):
+    cls, n, sent, _ = pending_alignment(monkeypatch, owner, 'owner_regrasp')
+    assert sent[-1][1].action == 7 and sent[-1][1].allow_empty
+    arm, target, kind, stamp = n.gripper_pending
+    n.gripper_pending = (arm, target, kind, stamp - .2)
+    feedback = grip(n.alignment.command + 1, .035)
+    feedback.at_target = False
+    feedback.torque_expanding = True
+    feedback.torque_cycle_completed = False
+    cls.on_gripper_state(n, owner, feedback)
+    assert n.state == 'gripper_waiting'
+    feedback.torque_cycle_completed = True
+    feedback.torque_expanding = False
+    cls.on_gripper_state(n, owner, feedback)
+    assert n.state == 'gripper_waiting'  # A closing torque hold cannot confirm inner expansion.
+    feedback.torque_expanding = True
+    cls.on_gripper_state(n, owner, feedback)
+    assert n.state == 'next'
+    assert n.alignment.current_hold(feedback)
+
+
+@pytest.mark.parametrize('kind', ['left_grasp', 'right_grasp', 'left_handover_grasp', 'right_direct_grasp', 'left_occluded_grasp',
+                                  'right_occluded_grasp', 'place_handover_grasp_left',
+                                  'place_handover_grasp_right', 'turn_left_regrasp', 'turn_right_regrasp'])
+def test_all_inner_grip_steps_send_expansion_torque(monkeypatch, kind):
+    cls, n, sent, _ = mock_scene(monkeypatch, 'left', 'front')
+    side = 'right' if 'right' in kind else 'left'
+    assert cls.send_gripper(n, side, .027, kind)
+    assert sent[-1][1].action == 7 and sent[-1][1].allow_empty

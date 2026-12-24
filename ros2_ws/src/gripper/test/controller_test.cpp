@@ -341,6 +341,39 @@ int main() {
             check(!c.sample().valid && !hw->state.enabled && hw->output == 0,
                   "helper falsely accepted empty grip");
         }
+        {
+            auto fake = std::make_unique<Fake>();
+            auto* hw = fake.get();
+            Controller c(std::move(fake), 2.);
+            c.init(true);
+            Command expand{Action::TorqueExpand, .027, .01f, 77};
+            expand.allow_empty = true;
+            check(!c.command(expand).accepted, "disabled expansion accepted");
+            check(c.command({Action::Enable}).accepted && c.command(expand).accepted, "start expansion");
+            check(hw->output == -15 && hw->moves == 0 && hw->holds == 0, "wrong expansion direction");
+            check(!c.sample().torque_cycle_completed, "expansion confirmed before ramp");
+            for (int i = 1; i <= 5; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(105));
+                c.sample();
+                check(hw->output == -15 - 3*i, "expansion ramp sign");
+            }
+            hw->state.position_m = .055;
+            hw->state.motor_current_a = -.7;
+            auto holding = c.sample();
+            check(holding.valid && holding.torque_expanding && holding.torque_cycle_completed &&
+                  !holding.at_target && !holding.holding_position && hw->output == -30 &&
+                  hw->moves == 0 && hw->holds == 0, "expansion incorrectly used position hold");
+            hw->state.error_code = 128;
+            check(c.poll(true).error_code == 128 && !hw->state.enabled, "expansion fault disable");
+            auto restored = c.poll(true);
+            check(restored.valid && restored.enabled && !restored.target_active &&
+                  !restored.torque_expanding && !restored.torque_cycle_completed, "fault replayed expansion");
+            check(c.command(expand).accepted && hw->output == -15, "explicit expansion recovery");
+            check(c.command({Action::Move, 0.}).accepted && hw->output == 0 && c.sample().at_target,
+                  "inner release did not cancel torque");
+            check(c.command({Action::TorqueGrip, 0.}).accepted && hw->output == 15,
+                  "opening direction leaked to external grip");
+        }
         std::cout << "Controller state machine checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

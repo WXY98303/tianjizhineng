@@ -16,6 +16,7 @@ bool current_limit_reached
 bool holding_position
 # Completed current-confirmed hold or an allowed empty cycle, never position confirmation.
 bool torque_cycle_completed
+bool torque_expanding
 bool torque_holding
 bool target_active
 float64 target_position_m

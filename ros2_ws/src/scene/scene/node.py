@@ -701,8 +701,14 @@ class VisionTargets(Node):
         command = GripperCommand()
         external = step.endswith('_pick_close') or step in (
             'holder_clamp', 'holder_reclamp', 'support_reclamp')
-        command.action = GripperCommand.TORQUE_GRIP if external else GripperCommand.MOVE
-        command.allow_empty = external
+        inner = step in (
+            'left_grasp', 'right_grasp', 'right_direct_grasp', 'left_handover_grasp',
+            'left_occluded_grasp', 'right_occluded_grasp',
+            'place_handover_grasp_left', 'place_handover_grasp_right',
+            'owner_regrasp', 'turn_left_regrasp', 'turn_right_regrasp')
+        command.action = (GripperCommand.TORQUE_EXPAND if inner else
+                          GripperCommand.TORQUE_GRIP if external else GripperCommand.MOVE)
+        command.allow_empty = external or inner
         command.position_m = position
         publisher.publish(command)
         self.gripper_pending = (side, position, step, time.monotonic())
@@ -876,7 +882,8 @@ class VisionTargets(Node):
             return
         self.gripper_pending = None
         self.report('gripper_completed', arm=side, step=step,
-                    completion=('torque_hold' if pick_close and Alignment.torque_hold(message) else
+                    completion=('torque_inner_hold' if inner_grip and getattr(message, 'torque_expanding', False) else
+                                'torque_hold' if pick_close and Alignment.torque_hold(message) else
                                 'current_limit_hold' if held_by_current_limit else 'at_target'),
                     position_m=message.position_m)
         if getattr(self, 'place_step', None) in (('release', side),

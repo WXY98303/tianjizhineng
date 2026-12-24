@@ -76,7 +76,7 @@ ros2 run gripper gripper_open \
 | `/gripper/ack` | `gripper/msg/GripperAck` | 指令接受/拒绝及原因 |
 | `/gripper/state` | `gripper/msg/GripperState` | 持续状态反馈 |
 
-动作编号：MOVE=0、ZERO=1、ENABLE=2、DISABLE=3、CLEAR=4、SET_CURRENT_THRESHOLD=5。
+动作编号：MOVE=0、ZERO=1、ENABLE=2、DISABLE=3、CLEAR=4、SET_CURRENT_THRESHOLD=5、TORQUE_GRIP=6、TORQUE_EXPAND=7。
 MOVE 的 ACK 只表示已接受，需读取 state 判断结果。
 `command_id` 由 ROS 节点按每侧收到命令的顺序自动生成，ACK 显示该编号，state 显示最后一次成功接受的命令编号；节点重启后重新从 1 计数。
 
@@ -192,3 +192,12 @@ colcon test-result --test-result-base build/gripper --verbose
 ```
 
 复用原状态机与标定测试，不连接硬件。整合版本仍需 ARM64 及真实夹爪验证。
+
+
+### 力矩外夹与内撑
+
+TORQUE_GRIP=6沿闭合方向输出正力矩，TORQUE_EXPAND=7沿张开方向输出负力矩。均先切CUR再使能，使用每侧approach_torque_percent（默认15）逐步升至holding_torque_percent（默认30），配置值始终为正百分数，方向由动作选择。scene的A1抓取、交接、重新内撑和内撑故障复夹使用7，辅助外夹及A2/A3使用6。普通开合/释放仍可使用MOVE，执行前撤销力矩并切POS。
+
+scene传allow_empty=true，输出升至保持值后以torque_cycle_completed=true允许继续，不等待电流2A；持续输出直到显式释放、失能、停止或故障处理。torque_expanding标记张开力矩模式，内撑只接受对应方向的力矩完成反馈。位置20/27mm字段仅为元数据，不限制张开宽度，不用于判断夹牢；不再捕获位置保持。内外夹共用当前15%/30%参数，需要按实物验证。电流及估算力不证明工件在位，软件完成不等于实物夹紧。位置模式旧保持反馈兼容保留。
+
+自动清错后不恢复丢弃的目标；scene需要明确发送新的7进行重新内撑。力矩内撑恢复不比较故障前后开度2mm，继续核对新鲜反馈、命令ID、使能/零位/故障和双臂/躯干位置，无法检测实物滑移。

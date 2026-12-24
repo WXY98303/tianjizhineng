@@ -125,7 +125,7 @@ def import_scene_node(monkeypatch):
     if importlib.util.find_spec('gripper') is None:
         parent = ModuleType('gripper')
         messages = ModuleType('gripper.msg')
-        messages.GripperCommand = type('GripperCommand', (), {'MOVE': 0, 'TORQUE_GRIP': 6, 'ENABLE': 2,
+        messages.GripperCommand = type('GripperCommand', (), {'MOVE': 0, 'TORQUE_GRIP': 6, 'TORQUE_EXPAND': 7, 'ENABLE': 2,
                                                               'position_m': 0.})
         messages.GripperState = type('GripperState', (), {})
         parent.msg = messages
@@ -1424,7 +1424,7 @@ def test_grasp_moves_only_selected_gripper_without_enable(monkeypatch):
         report=lambda *args, **kwargs: None,
     )
     assert VisionTargets.send_gripper(scene, 'right', .020, 'right_direct_grasp')
-    assert sent == [('right', 0, .020)]
+    assert sent == [('right', 7, .020)]
     assert scene.gripper_pending[:3] == ('right', .020, 'right_direct_grasp')
 
 

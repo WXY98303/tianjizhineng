@@ -97,7 +97,7 @@ class GripperNode : public rclcpp::Node {
     auto side = std::make_unique<Side>();
     side->name = name;
     side->speed_mps = speed;
-    speed_descriptor.description = "External close torque as percent of rated torque";
+    speed_descriptor.description = "Gripping torque as percent of rated torque, shared by inward and outward gripping";
     side->controller = std::make_unique<gripper_demo::Controller>(
         gripper_demo::make_hardware(port, id, baud, calibration), threshold, id,
         declare_parameter<double>(prefix + "approach_torque_percent", 15., speed_descriptor),
@@ -119,7 +119,7 @@ class GripperNode : public rclcpp::Node {
       [target](gripper::msg::GripperCommand::ConstSharedPtr msg) {
         gripper::msg::GripperAck ack;
         ack.command_id = target->next_command_id++;
-        if (msg->action > gripper::msg::GripperCommand::TORQUE_GRIP) {
+        if (msg->action > gripper::msg::GripperCommand::TORQUE_EXPAND) {
           ack.accepted = false; ack.detail = "unknown action";
         } else {
           gripper_demo::Command command;
@@ -157,6 +157,7 @@ class GripperNode : public rclcpp::Node {
     out.current_threshold_a = f.current_threshold_a;
     out.current_limit_reached = f.current_limit_reached;
     out.torque_cycle_completed = f.torque_cycle_completed;
+    out.torque_expanding = f.torque_expanding;
     out.torque_holding = f.torque_holding;
     out.holding_position = f.holding_position;
     out.target_active = f.target_active;

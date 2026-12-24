@@ -3,7 +3,7 @@
 #include <string>
 
 namespace gripper_demo {
-enum class Action : std::uint8_t { Move = 0, Zero = 1, Enable = 2, Disable = 3, Clear = 4, SetCurrentThreshold = 5, TorqueGrip = 6 };
+enum class Action : std::uint8_t { Move = 0, Zero = 1, Enable = 2, Disable = 3, Clear = 4, SetCurrentThreshold = 5, TorqueGrip = 6, TorqueExpand = 7 };
 struct Command {
     Action action{Action::Move};
     double position_m{0.0};
@@ -28,6 +28,7 @@ struct Feedback {
     double current_threshold_a{0.5};
     bool current_limit_reached{false}; // Latched until new MOVE or disable/zero/fault.
     bool torque_cycle_completed{false};
+    bool torque_expanding{false};
     bool torque_holding{false};
     bool holding_position{false};
     bool target_active{false};
