@@ -23,6 +23,7 @@ def test_ranked_approach_feedback_locks_selected_pose_for_descent(monkeypatch,si
     data=json.loads(sent[-1][1].data)
     assert data['constrained'] is constrained and len(data['candidates'])==24
     assert data['position']==[.6,.1,.5] and data['orientation']==list(q)
+    assert data['a1_position2_tip']==[.6,.1,.6]
     chosen=next(c for c in data['candidates'] if c['yaw_deg']==30.)
     choice={**chosen,'score':.1}
     VisionTargets.on_control_status(scene,SimpleNamespace(data=json.dumps({'state':'running','task_id':'rank','a1_choice':choice})))
@@ -101,3 +102,36 @@ def test_no_complete_a2_candidate_recovers_without_trying_partial_path(monkeypat
     assert scene.state=='next'
     assert [step[0] for step in scene.post_grasp_targets]==[
         side+'_ik_recovery_pre','ik_recovery_body_photo']
+
+
+@pytest.mark.parametrize('side',['left','right'])
+@pytest.mark.parametrize('second',[False,True])
+def test_a1_preflight_rejection_sends_no_without_recovery_motion(monkeypatch,side,second):
+    node,scene,sent,reports=make_scene(monkeypatch,side,second)
+    scene.a1_ranking_pending=True;scene.grasp_flow='A1';scene.saw_motion=False
+    scene.target_index=0;scene.yaw_candidates=list(tool_z_rotations((0.,0.,0.,1.)))
+    scene.yaw_index=0;scene.state='waiting'
+    scene.targets=[(side,(.6,.1,.5),(0.,0.,0.,1.),(.6,.1,.7))]*2
+    attachments=dict(scene.workpiece_attachments)
+    node.on_control_status(scene,SimpleNamespace(data=json.dumps({
+        'state':'rejected','task_id':'preflight-failed',
+        'reason':'No feasible A1 orientation: A1 preflight feed: IK failed'})))
+    assert not scene.targets and not scene.a1_ranking_pending
+    assert scene.state==('awaiting_second_target' if second else 'idle')
+    assert scene.grasp_photo_ready and scene.workpiece_attachments==attachments
+    assert not scene.post_grasp_targets
+    assert sent==[('mqtt',('waitingforphoto','no'),{'qos':0,'retain':False})]
+    assert reports[-1][0]=='a1_preflight_rejected'
+
+
+def test_a1_preflight_still_runs_when_tool_z_rotation_disabled(monkeypatch):
+    node,scene,sent,_=make_scene(monkeypatch,'left')
+    scene.a1_rank_candidates=True;scene.allow_tool_z_rotation=False;scene.grasp_flow='A1'
+    scene.target_index=0;scene.yaw_candidates=None
+    q=(0.,0.,0.,1.)
+    scene.targets=[('left',(.6,.1,.5),q,(.6,.1,.7)),('left',(.6,.1,.4),q,(.6,.1,.6))]
+    scene.a1_rank_publishers={'left':SimpleNamespace(get_subscription_count=lambda:1,
+        publish=lambda m:sent.append(('ranked',m)))}
+    node.send_next(scene)
+    data=json.loads(sent[-1][1].data)
+    assert len(data['candidates'])==1 and data['a1_position2_tip']==[.6,.1,.6]

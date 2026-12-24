@@ -126,3 +126,17 @@ def test_bad_a2_ranked_waypoints_never_submit(points):
                          status=lambda *args,**kwargs:errors.append(kwargs))
     Control.submit_elbow(node,'a1_ranked',0,SimpleNamespace(data=json.dumps(data)))
     assert not submitted and errors
+
+
+@pytest.mark.parametrize('tip', [[.6,.3,.4], [.6,.3], [True,.3,.4], [float('nan'),.3,.4], 'xyz'])
+def test_ranked_a1_position2_is_validated_and_kept_for_preflight(tip):
+    submitted=[];errors=[];data=command()
+    data.update(constrained=False,candidates=[{'yaw_deg':0.,'orientation':[0.,0.,0.,1.]}],
+                a1_position2_tip=tip)
+    node=SimpleNamespace(submit=lambda *args:submitted.append(args),
+                         status=lambda *args,**kwargs:errors.append(kwargs))
+    Control.submit_elbow(node,'a1_ranked',0,SimpleNamespace(data=json.dumps(data)))
+    if tip==[.6,.3,.4]:
+        assert not errors and submitted[0][2].a1_position2_tip==tip
+    else:
+        assert not submitted and errors

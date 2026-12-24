@@ -20,7 +20,7 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from std_msgs.msg import String, Empty
 from gento_interfaces.srv import DriverQuery
 from gento_interfaces.action import ExecuteTrajectory
-from .conversions import JOINT_NAMES,BODY_JOINT_NAMES,HEAD_JOINT_NAMES,joint_target,body_target,head_target,pose_matrix,quaternion,body_target_to_sdk,rotate_tcp_in_body_frame
+from .conversions import JOINT_NAMES,BODY_JOINT_NAMES,HEAD_JOINT_NAMES,joint_target,body_target,head_target,pose_matrix,quaternion,body_target_to_sdk,rotate_tcp_in_body_frame,finite
 from .planning import Planner
 from .cartesian import CartesianPlanLimit
 
@@ -199,11 +199,19 @@ class Control(Node):
                 raise ValueError('Invalid ranked flow or constrained A2 target')
             if 'a2_waypoints' in data:
                 raise ValueError('A2 ranking accepts only the approach target')
+            position2_tip = data.get('a1_position2_tip')
+            if position2_tip is not None:
+                if (kind != 'a1_ranked' or rank_flow != 'A1'
+                        or not isinstance(position2_tip, list) or len(position2_tip) != 3
+                        or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in position2_tip)):
+                    raise ValueError('A1 preflight requires a position2 XYZ tip target')
+                finite(position2_tip)
             self.submit(kind, arm, SimpleNamespace(header=pose.header, pose=pose.pose,
                                                    elbow_position2_y_m=position2_y_m,
                                                    tool_tip_offset_z_m=tool_tip_offset_z_m,
                                                    y_constraint=constraint,
-                                                   constrained=constrained, rank_candidates=candidates, rank_flow=rank_flow))
+                                                   constrained=constrained, rank_candidates=candidates, rank_flow=rank_flow,
+                                                   a1_position2_tip=position2_tip))
         except (ValueError, TypeError, KeyError, AssertionError) as exc:
             self.status('rejected', reason=f'Invalid constrained target: {exc}')
 
@@ -310,7 +318,16 @@ class Control(Node):
                         pose.orientation.x,pose.orientation.y,pose.orientation.z,pose.orientation.w=candidate['orientation']
                         matrix=body_target_to_sdk(pose_matrix(pose,planner.c.sdk_length_to_m),
                                                  snapshot['arm_bases_in_body'][arm],planner.c.sdk_length_to_m)
-                        candidates.append({**candidate, 'matrix': matrix})
+                        entry = {**candidate, 'matrix': matrix}
+                        tip = getattr(msg, 'a1_position2_tip', None)
+                        if tip is not None:
+                            body_pose = pose_matrix(pose, 1.)
+                            xyz = [tip[i] - body_pose[i][2] * msg.tool_tip_offset_z_m for i in range(3)]
+                            pose.position.x, pose.position.y, pose.position.z = xyz
+                            entry['position2_matrix'] = body_target_to_sdk(
+                                pose_matrix(pose,planner.c.sdk_length_to_m),
+                                snapshot['arm_bases_in_body'][arm],planner.c.sdk_length_to_m)
+                        candidates.append(entry)
                     if getattr(msg, 'rank_flow', 'A1') == 'A2':
                         from .a1_ranking import rank_a2_candidates
                         plans,target,info=rank_a2_candidates(planner,arm,candidates)

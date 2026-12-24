@@ -2287,6 +2287,20 @@ class VisionTargets(Node):
                     return
             if state in ('completed', 'rejected', 'fault', 'stopped'):
                 self.a1_ranking_pending = False
+                if (state == 'rejected' and not self.saw_motion
+                        and getattr(self, 'grasp_flow', 'A1') == 'A1'
+                        and getattr(self, 'target_index', None) == 0
+                        and status.get('reason', '').startswith('No feasible A1 orientation')):
+                    self.last_task_id = task_id
+                    self.targets.clear()
+                    self.grasp_target = None
+                    self.yaw_candidates = None
+                    self.state = 'awaiting_second_target' if getattr(self, 'front_grasp_arms', []) else 'idle'
+                    self.grasp_photo_ready = False
+                    if VisionTargets.notify_ignored_target(self):
+                        self.grasp_photo_ready = True
+                        self.report('a1_preflight_rejected', reason=status['reason'], next_state=self.state)
+                    return
                 if state == 'rejected' and status.get('reason', '').startswith(('No feasible A1 orientation', 'No feasible A2 orientation')):
                     self.yaw_index = len(self.yaw_candidates)-1
         if getattr(self, 'body_move_pending', False):
@@ -3691,8 +3705,7 @@ class VisionTargets(Node):
                      and not getattr(self, 'a3_grasp', False)
                      and getattr(self, 'a2_rank_candidates', False))
         ranked = (not self.restore_mode and ptp and self.target_index == 0
-                  and self.allow_tool_z_rotation
-                  and (a2_ranked or (getattr(self, 'grasp_flow', 'A1') == 'A1'
+                  and ((a2_ranked and self.allow_tool_z_rotation) or (getattr(self, 'grasp_flow', 'A1') == 'A1'
                                     and getattr(self, 'a1_rank_candidates', False))))
         publisher = self.ptp_publishers[side] if ptp else self.target_publishers[side]
         if not ranked and not self.restore_mode and (getattr(self, 'outside_elbow_grasp', False) or
@@ -3729,6 +3742,10 @@ class VisionTargets(Node):
                 if getattr(self, 'pick_opening', None):
                     for candidate in data['candidates']:
                         candidate['radial_pick'] = True
+            else:
+                if len(self.targets) < 2 or self.targets[1][0] != side:
+                    raise ValueError('A1 preflight requires position1 and position2 on the same arm')
+                data['a1_position2_tip'] = list(self.targets[1][3])
             if data['constrained']:
                 data['position2_y_m'] = self.elbow_position2_y_m
             message = String()

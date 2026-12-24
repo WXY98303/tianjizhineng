@@ -1,6 +1,36 @@
 """Bounded, read-only comparison of complete A1 approach trajectories."""
 import math
 import time
+import copy
+
+
+def preflight_grasp(planner, arm, approach, position1, position2):
+    """Plan feed/retreat from successive virtual endpoints without moving hardware."""
+    original = planner.snapshot
+    segments = []
+    try:
+        planner.snapshot = copy.deepcopy(original)
+        previous = approach
+        for name, target in (('feed', position2), ('retreat', position1)):
+            planner.check_cancel()
+            if previous.get(arm):
+                planner.snapshot['joints'][arm] = list(previous[arm][-1])
+            # FK, rather than the requested pose, defines the next segment's start.
+            planner.snapshot['matrices'] = planner.rpc('fk', {'joints': planner.snapshot['joints']})
+            try:
+                plans, _, info = planner.cartesian(arm, target)
+                planner.validate_elbow(plans)
+            except ValueError as exc:
+                raise ValueError(f'A1 preflight {name}: {exc}') from exc
+            path = plans.get(arm, [planner.snapshot['joints'][arm]])
+            score_path(path, planner.snapshot['joints'][arm], planner.limits[arm],
+                       checkpoint=planner.check_cancel)
+            segments.append({'segment': name, 'sample_count': len(path),
+                             'planned_duration_s': info['planned_duration_s']})
+            previous = plans
+    finally:
+        planner.snapshot = original
+    return segments
 
 
 def validate_candidates(pose, candidates):
@@ -80,6 +110,9 @@ def rank_candidates(planner, arm, candidates, max_seconds=45.):
             metrics=score_path(plans[arm],planner.snapshot['joints'][arm],planner.limits[arm],
                                model,planner.elbow_position2_y_m,planner.tool_tip_offset_z_m,planner.check_cancel,
                                geometry_samples=geometry_samples if model is not None else None)
+            if 'position2_matrix' in candidate:
+                segments = preflight_grasp(planner, arm, plans, candidate['matrix'], candidate['position2_matrix'])
+                metrics = {**metrics, 'preflight_segments': segments}
             key=(metrics['score'],abs(candidate['yaw_deg']),candidate['yaw_deg'])
             summary={'yaw_deg':candidate['yaw_deg'],**metrics}
             if best is None or key<best[0]:best=(key,plans,info,candidate,metrics)
