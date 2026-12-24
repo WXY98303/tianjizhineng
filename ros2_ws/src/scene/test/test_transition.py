@@ -825,18 +825,21 @@ def test_right_owner_turn_recovery(monkeypatch, case):
 
 @pytest.mark.parametrize('source', ['left', 'right'])
 @pytest.mark.parametrize('first', [True, False])
-def test_back_handover_only_empty_arm_returns_pre_before_alignment(monkeypatch, source, first):
+@pytest.mark.parametrize('pose', [(0., 0., 0., -1.57, 0., 0., 0.),
+                                  (.1, -.1, .1, -1.4, 0., 0., 0.)])
+def test_back_handover_empty_arm_returns_configured_pose_before_alignment(monkeypatch, source, first, pose):
     cls, n, sent, _ = mock_scene(monkeypatch, source, 'back')
     receiver = other(source)
     n.post_grasp_targets.clear()
     n.alignment.begin(n, source, first)
+    n.alignment.handover_return[source] = pose
     for task in range(30):
         step(cls, n, sent, task)
         if n.place_step == ('handover_retreat', receiver):
             break
     assert n.place_step == ('handover_retreat', receiver)
     for task, kind, side, target in [
-        (31, 'pre', source, n.arm_positions['pre', source]),
+        (31, 'handover_return', source, pose),
         (33, 'align_owner', receiver, n.alignment.transition[receiver]),
     ]:
         count = len(sent)
@@ -1127,3 +1130,12 @@ def test_all_inner_grip_steps_send_expansion_torque(monkeypatch, kind):
     side = 'right' if 'right' in kind else 'left'
     assert cls.send_gripper(n, side, .027, kind)
     assert sent[-1][1].action == 7 and sent[-1][1].allow_empty
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('bad', [[0.]*6, [0., 0., 0., float('nan'), 0., 0., 0.]])
+def test_handover_return_pose_requires_seven_finite_angles(side, bad):
+    values = params('workpiece_transition.yaml')
+    values[f'{side}_handover_return_joints'] = bad
+    with pytest.raises(ValueError, match=f'{side}_handover_return_joints'):
+        Alignment(NS(declare_parameter=lambda key, default: NS(value=values[key])), list)

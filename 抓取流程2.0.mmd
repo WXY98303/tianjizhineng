@@ -280,7 +280,7 @@ flowchart TD
         ALIGN_GATE -- "否" --> SECOND_WAIT_STATE
         ALIGN_GATE -- "是" --> ALIGN_FACE{"躯干沿 +Z 直线上升 grasp_home_lift_m（默认10 cm，0跳过），到位后回零<br/>首件朝向？"}
         ALIGN_FACE -- "正面" --> ALIGN_FRONT["原抓取臂持件，另一臂辅助"] --> ALIGN_BODY
-        ALIGN_FACE -- "背面" --> ALIGN_BACK["交接后接收臂退回交接预备位<br/>仅原抓取臂回 pre，到位后接收臂直接到调角位"] --> ALIGN_BODY
+        ALIGN_FACE -- "背面" --> ALIGN_BACK["交接后接收臂退回交接预备位<br/>仅原抓取臂到handover_return_joints<br/>默认[0,0,0,−1.57,0,0,0]rad，到位后接收臂直接到调角位"] --> ALIGN_BODY
         ALIGN_BODY["确认辅助臂空闲"]
         ALIGN_BODY --> ALIGN_CLAMP["持件臂到调角位，左持件或 photo2 右持件先转 J5，外夹前和解除内撑前复核误差 ≤10°<br/>photo1 右持件保持不动<br/>辅助臂到外夹位<br/>张开40mm，上升50mm，力矩闭合并确认保持"]
         ALIGN_CLAMP --> ALIGN_ROTATE["确认外夹，原夹爪0mm，J5一次到最终绝对角度<br/>内撑action7反向力矩，升至保持输出后继续，重建附着关系"]
@@ -335,7 +335,7 @@ flowchart TD
         PLACE_SELECT{"是否还有工件？<br/>坑位号在 1～8 内？"}
         PLACE_FACE{"是否存在 front 工件？"}
         PLACE_SIDE{"已调姿或关闭调姿？<br/>优先已调姿工件"}
-        PLACE_BACK["只有 back：要求另一臂为空<br/>躯干 body_home → 原臂交接预设 → 接收臂交接预设<br/>接收臂沿 +Y 6.5 cm 或 -Y 6.3 cm 靠近<br/>接收夹爪向 20 mm 张开并确认电流保持<br/>保存修正后的附着变换，原夹爪 0 mm 到位释放<br/>接收臂退回交接预备位<br/>调姿前仅原抓取臂回 pre，关闭调姿时双臂回 pre<br/>接收侧改记 front；放置交接不额外等待 interval"]
+        PLACE_BACK["只有 back：要求另一臂为空<br/>躯干 body_home → 原臂交接预设 → 接收臂交接预设<br/>接收臂沿 +Y 6.5 cm 或 -Y 6.3 cm 靠近<br/>接收夹爪向 20 mm 张开并确认电流保持<br/>保存修正后的附着变换，原夹爪 0 mm 到位释放<br/>接收臂退回交接预备位<br/>调姿前仅原抓取臂到配置的handover_return_joints，关闭调姿时双臂回pre<br/>接收侧改记 front；放置交接不额外等待 interval"]
         PLACE_STATION["按坑位与实际放置臂计算站点<br/>坑 1/5：右 S1、左 S2；坑 2/6：右 S2、左 S3<br/>坑 3/7：右 S3、左 S4；坑 4/8：右 S4、左 S5"]
         PLACE_ORDER{"本件前已完成调姿或交接？<br/>或是否为本轮首个放置件？"}
         PLACE_PARK_FIRST["是：先 HTTP 到站并确认 arrived<br/>再躯干 PTP 到 body_place_photo，等待完成"]

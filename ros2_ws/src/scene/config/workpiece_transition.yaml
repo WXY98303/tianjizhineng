@@ -1,5 +1,8 @@
 scene_vision_targets:
   ros__parameters:
+    # 背面交接后进入调姿前，已释放工件的原持件臂回此姿态，J1～J7单位rad。
+    left_handover_return_joints: [0.0, 0.0, 0.0, -1.57, 0.0, 0.0, 0.0]
+    right_handover_return_joints: [0.0, 0.0, 0.0, -1.57, 0.0, 0.0, 0.0]
     left_workpiece_transition: [-0.15, -1.0, 0.0, -1.86, 0.0, -0.00, 0.0]
     right_workpiece_transition: [0.15, -1.0, 0.0, -1.86, 0.0, -0.00, 0.0]
     left_pre_workpiece_holder: [1.648969624, -1.009149374, -1.170714502, -1.764440607, -2.027007940, -0.167918127, -0.976895689]

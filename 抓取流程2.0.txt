@@ -196,7 +196,7 @@ position2 缺失或为全零占位时，程序不会发送 position2，也不会
 `/scene/status` 默认以 2 Hz 持续发布，也在状态变化时立即发布；`workpieces.left/right` 为 `front`、`back` 或 `null`。抓取收尾不闭合夹爪、不清除工件记录，因此后续 `/scene/start place` 可继续使用这些记录。具体运动步骤写在 scene 节点日志，状态话题不发布步骤字段。
 
 五、放置流程（`/scene/start` 的 `place` 命令）
-1. 默认开启工件调姿。首件回 body_photo 后躯干直线上升 grasp_home_lift_m（默认 10 cm，设 0 跳过） 到位后回零，背面先交接给空臂。接收臂退回交接预备位后，仅原抓取臂回 pre。待其到位，接收臂直接到对应的 left_workpiece_transition 或 right_workpiece_transition，原抓取臂再外夹辅助调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。 坑位 1～8，进程重启从 1 开始。
+1. 默认开启工件调姿。首件回 body_photo 后躯干直线上升 grasp_home_lift_m（默认 10 cm，设 0 跳过） 到位后回零，背面先交接给空臂。接收臂退回交接预备位后，仅原抓取臂到所配置的handover_return_joints（默认左右均[0,0,0,−1.57,0,0,0]rad）。待其到位，接收臂直接到对应的 left_workpiece_transition 或 right_workpiece_transition，原抓取臂再外夹辅助调 J5。重新内撑、辅助臂退出、双臂回 pre、躯干回 body_photo 后才请求第二件。放置和选站优先使用已调姿的持件臂。第二件等首件放完再调姿，背面同样先交接。 坑位 1～8，进程重启从 1 开始。
 2. 躯干 body_home 六轴回零。持件臂到对应 workpiece_transition，辅助臂到 pre_workpiece_holder。辅助夹爪张开 40 mm，沿 body_base Z 上升 50 mm，再按力矩闭合。辅助外夹须确认 torque_holding，夹空不能解除原内撑，确认后才允许原夹爪收回。持续复核同一命令的保持状态，仅到位未触发保持、保持丢失、反馈超时或故障时停止。遇阻也可能触发保持，不能据此确认实物夹牢。
 
 躯干回 body_home 后，实际持件臂到调角位并保持内撑。按交接后的实际持件臂分流。左臂持件时按 left_alignment_xyzw 带件转 J5，一次下发最终绝对角度，误差在 10° 内跳过转动，辅助臂接近前及解除内撑前均复核。右臂持件时，body_photo1 保持 right_workpiece_transition。body_photo2 到达该位后保持内撑，按 body_base 下的 right_alignment_xyzw 带件转 J5，一次下发最终绝对角度，误差 ≤10° 可跳过旋转。左臂到 left_pre_workpiece_holder 前和右爪解除内撑前均复核工件姿态，误差超过 10° 或无法达到时停止。左爪外夹保持且 J5 预检通过后，右爪才解除内撑，右臂再转 J5 并重新内撑。最终安装姿态仍由 installation_xyzw 指定。
@@ -273,3 +273,5 @@ A1候选选优计算提速（2026-12-10，本地修改尚未部署）
 第二件跨中心线限制在所选photo1_A1.yaml或photo2_A1.yaml中共用配置，A1使用position1.Y，A2/A3使用position2.Y。second_grasp_left_y_min_m默认−0.05m，左臂Y小于下限才过滤，下限包含；second_grasp_right_y_max_m默认+0.05m，右臂Y大于等于上限即过滤，上限不包含。过滤及第二件小角度转腰判断共用此阈值，独立于central_grasp_y_min/max_m的方位角过滤区间，修改后重启scene生效。
 
 A1抓取回退后的躯干J4避让由a1_body_j4_clearance_rad控制，为相对当前反馈角度的增量。设0时不将body_j4_clearance加入动作队列，直接继续手臂pre及恢复拍照位，不读取或发送该步躯干关节目标。
+
+背面交接进入调姿前，接收臂handover_retreat完成，原持件臂执行handover_return，目标分别使用workpiece_transition.yaml的left_handover_return_joints/right_handover_return_joints。默认J1～J7为[0,0,0,−1.57,0,0,0]rad。只移动已释放工件的原持件臂，完成后接收臂直达left/right_workpiece_transition。首件、放完首件后的剩余件及左右方向共用；关闭调姿的双臂pre与调姿收尾pre保持原流程。

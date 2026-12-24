@@ -49,7 +49,7 @@ def residual_deg(relative_q, yaw_deg):
 def handover_steps(source, *, before_alignment=False):
     receiver = other(source)
     # The receiver goes directly from the retreat pose to its alignment preset.
-    return_step = ('pre', source) if before_alignment else ('dual_pre', 'pre')
+    return_step = ('handover_return', source) if before_alignment else ('dual_pre', 'pre')
     return [('body_joints', 'body_home'), ('handover_source', source),
             ('handover_receiver', receiver), ('handover_approach', receiver),
             ('handover_grasp', receiver), ('handover_release', source),
@@ -60,8 +60,8 @@ class Alignment:
     GRIPPER_TIMEOUT_S = 1.0
 
     def __init__(self, node, array_type):
-        def array(name, size):
-            values = node.declare_parameter(name, array_type).value
+        def array(name, size, default=None):
+            values = node.declare_parameter(name, array_type if default is None else default).value
             if values is None or len(values) != size or not all(map(math.isfinite, values)):
                 raise ValueError(f'{name} requires {size} finite values')
             return tuple(values)
@@ -74,6 +74,7 @@ class Alignment:
 
         self.transition = {}
         self.holder = {}
+        self.handover_return = {}
         self.yaw = {}
         self.targets = {}
         self.tolerances = {}
@@ -83,6 +84,8 @@ class Alignment:
                 raise ValueError(f'{side}_workpiece_transition requires J5/J6/J7 zero')
             self.transition[side] = joints
             self.holder[side] = array(f'{side}_pre_workpiece_holder', 7)
+            self.handover_return[side] = array(f'{side}_handover_return_joints', 7,
+                                                      [0., 0., 0., -1.57, 0., 0., 0.])
             self.yaw[side] = number(f'{side}_place_tool_yaw_deg', 0., -180., 180.)
             target = array(f'{side}_alignment_xyzw', 4)
             norm = math.hypot(*target)

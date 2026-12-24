@@ -1881,7 +1881,7 @@ class VisionTargets(Node):
             publisher = self.dual_joint_publisher
         elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5', 'turn_right_j5'):
             publisher = self.joint_publishers[detail]
-        elif kind in ('arm_preset', 'pre', 'handover_source',
+        elif kind in ('arm_preset', 'pre', 'handover_return', 'handover_source',
                       'handover_receiver', 'handover_retreat'):
             publisher = self.joint_publishers[detail]
         elif kind == 'orientation':
@@ -1970,6 +1970,9 @@ class VisionTargets(Node):
             elif kind == 'arm_preset':
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
                 command.position = list(self.place_transition_points[detail])
+            elif kind == 'handover_return':
+                command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
+                command.position = list(self.alignment.handover_return[detail])
             elif kind == 'pre':
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
                 command.position = list(self.arm_positions['pre', detail])
