@@ -204,7 +204,7 @@ def test_cartesian_retime_budget_rejected_before_submission(timeout, acceleratio
         return [[0.] * 6 + [1.], [0.] * 7]
 
     node = SimpleNamespace(cancel=threading.Event(), rpc=rpc, task_id='descent',
-                           check_stamp=lambda msg: None, heartbeat=lambda: None, connection_lost=False,
+                           command_received_ns=0, check_stamp=lambda msg, received_ns: None, heartbeat=lambda: None, connection_lost=False,
                            get_logger=lambda: SimpleNamespace(warning=logs.append),
                            status=lambda state, **kw: statuses.append((state, kw)))
     msg = PoseStamped()
@@ -217,3 +217,34 @@ def test_cartesian_retime_budget_rejected_before_submission(timeout, acceleratio
     assert details['planning_error'] == 'cartesian_plan_limit'
     assert 'retime_count=1' in details['reason'] and 'max_points=5000' in details['reason']
     assert 'task=descent' in logs[0] and '"joint": 7' in logs[0] and 'joint_acceleration' in logs[0]
+
+
+@pytest.mark.parametrize('age_ns,accepted', [(0, True), (1_000_000_000, True),
+                                             (1_000_000_001, False), (-1, False)])
+def test_first_snapshot_retries_do_not_age_received_command(age_ns, accepted):
+    from geometry_msgs.msg import PoseStamped
+    from gento_control.node import Control
+    clock = SimpleNamespace(nanoseconds=10_000_000_000)
+    events = []
+    node = SimpleNamespace(get_clock=lambda: SimpleNamespace(now=lambda: clock),
+        lock=threading.Lock(), busy=False, cancel=threading.Event(), accept_after=0,
+        command_max_age=None, connection_lost=False,
+        worker=SimpleNamespace(submit=lambda fn,*args: fn(*args)),
+        status=lambda state,**details: events.append(details['reason']))
+    for name in ('check_stamp','run_task','_run_task_once'):
+        setattr(node,name,getattr(Control,name).__get__(node))
+
+    def snapshot(operation, payload):
+        assert operation == 'snapshot'
+        clock.nanoseconds += 1_050_000_000  # Two SDK timeouts and a successful read.
+        node.command_max_age = 1.
+        # Stop at the next real gate, before invoking motion planning.
+        return {'config': {'enable_control': False}}
+
+    node.rpc = snapshot
+    msg = PoseStamped()
+    msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(clock.nanoseconds-age_ns,10**9)
+    Control.submit(node,'pose',0,msg)
+    assert len(events)==1
+    assert events[0].startswith('Driver is feedback-only' if accepted else 'Stale/future')
+    assert not node.busy

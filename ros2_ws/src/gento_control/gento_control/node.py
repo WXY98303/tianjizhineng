@@ -147,9 +147,9 @@ class Control(Node):
         if operation=='snapshot':self.command_max_age=result['config']['command_max_age']
         return result
 
-    def check_stamp(self,msg):
+    def check_stamp(self,msg,received_ns=None):
         stamp=msg.header.stamp.sec*10**9+msg.header.stamp.nanosec
-        now=self.get_clock().now().nanoseconds
+        now=self.get_clock().now().nanoseconds if received_ns is None else received_ns
         if (stamp<=self.accept_after or now<stamp or
                 (self.command_max_age is not None and now-stamp>self.command_max_age*10**9)):
             raise ValueError('Stale/future target; send a fresh stamped command after completion')
@@ -217,11 +217,13 @@ class Control(Node):
 
     def submit(self,kind,arm,msg):
         try:
-            self.check_stamp(msg)
+            received_ns = self.get_clock().now().nanoseconds
             with self.lock:
+                self.check_stamp(msg, received_ns)
                 if self.busy: raise ValueError('Busy; commands are not queued')
                 if getattr(self, 'connection_lost', False) and getattr(self, 'saved_task', None):
                     raise ValueError('Interrupted task retained; reconnect before sending another target')
+                self.command_received_ns = received_ns
                 self.busy=True
                 self.cancel.clear()
                 self.task_id=uuid.uuid4().hex
@@ -262,7 +264,8 @@ class Control(Node):
             snapshot_payload={'include_arm_limits':False, 'include_head_rates':kind=='head'} if body_task or kind=='head' else None
             snapshot=self.rpc('snapshot',snapshot_payload)
             if entry_retry == 0:
-                self.check_stamp(msg)
+                # The first snapshot supplies the age limit. SDK retries are planning time.
+                self.check_stamp(msg, self.command_received_ns)
             if not snapshot['config']['enable_control']: raise ValueError('Driver is feedback-only')
             if not snapshot['ready']: raise ValueError('Driver fault is latched; reset required')
             if snapshot['active_task']:raise ValueError('Driver busy; commands are not queued')
@@ -513,7 +516,9 @@ class Control(Node):
                 with self.lock:
                     self.accept_after=self.get_clock().now().nanoseconds
                     self.task_id=uuid.uuid4().hex
-                    message.header.stamp=self.get_clock().now().to_msg()
+                    resumed = self.get_clock().now()
+                    message.header.stamp=resumed.to_msg()
+                    self.command_received_ns = resumed.nanoseconds
                     self.saved_task=(kind,arm,copy.deepcopy(message),self.task_id)
                     self.connection_lost=False
                     self.recovering=False
