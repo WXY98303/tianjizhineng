@@ -3119,10 +3119,12 @@ class VisionTargets(Node):
                     return
             # Reject the second target before consuming its photo gate or starting a handover.
             if self.state == 'awaiting_second_target' and not outside_low:
-                if ((central_arm == 'right' and central_y >= .05) or
-                        (central_arm == 'left' and central_y < -.05)):
+                if ((central_arm == 'right' and central_y >= getattr(self, 'second_grasp_right_y_max_m', .05)) or
+                        (central_arm == 'left' and central_y < getattr(self, 'second_grasp_left_y_min_m', -.05))):
                     self.report('second_target_out_of_range_ignored', arm=central_arm,
                                 flow='A3' if is_a3 else flow, selection_y_m=central_y,
+                                left_y_min_m=getattr(self, 'second_grasp_left_y_min_m', -.05),
+                                right_y_max_m=getattr(self, 'second_grasp_right_y_max_m', .05),
                                 reason='Second target Y requires a large body J6 turn')
                     if not self.dry_run:
                         VisionTargets.notify_ignored_target(self)
@@ -3208,10 +3210,10 @@ class VisionTargets(Node):
                     return
                 routed = [(second_arm, target) for _, target in routed]
                 second_grasp = True
-                second_small_turn = ((second_arm == 'left' and -.05 <= y <=
+                second_small_turn = ((second_arm == 'left' and getattr(self, 'second_grasp_left_y_min_m', -.05) <= y <=
                                       getattr(self, 'body_j6_y_max_m', .10)) or
                                      (second_arm == 'right' and
-                                      getattr(self, 'body_j6_y_min_m', -.10) <= y < .05))
+                                      getattr(self, 'body_j6_y_min_m', -.10) <= y < getattr(self, 'second_grasp_right_y_max_m', .05)))
                 self.state = 'idle'
             else:
                 second_grasp = False

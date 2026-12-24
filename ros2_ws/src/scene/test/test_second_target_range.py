@@ -58,3 +58,27 @@ def test_second_out_of_range_no_publish_failure_stops(monkeypatch):
     node.tick(scene)
     assert scene.state == 'fault' and not scene.grasp_photo_ready
     assert not scene.targets and not scene.post_grasp_targets
+
+
+@pytest.mark.parametrize('side,y,rejected', [
+    ('left', -.080001, True), ('left', -.08, False), ('left', -.079999, False),
+    ('right', .079999, False), ('right', .08, True), ('right', .080001, True),
+])
+@pytest.mark.parametrize('flow', ['A1', 'A2'])
+def test_configurable_second_grasp_limits_and_boundaries(monkeypatch, side, y, rejected, flow):
+    node, scene, sent, reports = make_scene(monkeypatch, side, second=True)
+    scene.send_second_body_turn = lambda *args, **kwargs: node.send_second_body_turn(scene, *args, **kwargs)
+    scene.second_grasp_left_y_min_m, scene.second_grasp_right_y_max_m = -.08, .08
+    scene.central_grasp_y_min_m, scene.central_grasp_y_max_m = 1., -1.
+    data = json.loads(payload(side, tilt=0. if flow == 'A1' else 60.))
+    for key in ('position1', 'position2'):
+        data[key]['y'] = y
+    scene.queue = json.dumps(data).encode()
+    node.tick(scene)
+    filtered = [details for event, details in reports if event == 'second_target_out_of_range_ignored']
+    assert bool(filtered) == rejected
+    if rejected:
+        assert scene.state == 'awaiting_second_target' and not scene.targets
+        assert filtered[-1]['left_y_min_m'] == -.08 and filtered[-1]['right_y_max_m'] == .08
+    else:
+        assert scene.state != 'awaiting_second_target'
