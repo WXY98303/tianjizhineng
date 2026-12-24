@@ -2233,6 +2233,7 @@ class VisionTargets(Node):
         self.yaw_candidates = None
         self.restore_mode = False
         self.joint_restore_steps = None
+        self.a2_low_crossing = False
         self.body_shift_m = 0.
         self.body_target_x_m = None
         self.body_lower_m = 0.
@@ -2598,10 +2599,6 @@ class VisionTargets(Node):
                     self.report('post_grasp_step_completed', step=other_step)
                 self.last_task_id = task_id
                 self.report('post_grasp_step_completed', step=step)
-                if step.endswith('_pick_low_return'):
-                    self.state = 'next'
-                    self.next_at = time.monotonic() + .2
-                    return
                 if step.endswith('_pick_pre') and self.gripper_pending:
                     self.state = 'gripper_waiting'
                     return
@@ -2798,6 +2795,12 @@ class VisionTargets(Node):
                 self.get_logger().warning(f'Could not update pending tool Z rotation: {exc}')
             self.last_task_id = task_id
             self.targets.pop(0)
+            if not restoring and getattr(self, 'a2_low_crossing', False):
+                self.a2_low_crossing = False
+                self.state = 'next'
+                self.next_at = time.monotonic() + self.interval
+                self.report('a2_low_crossing_completed', arm=side, tip_position=tip_position)
+                return
             if not restoring:
                 self.target_index = getattr(self, 'target_index', 0) + 1
                 if self.target_index == 1 and self.targets:
@@ -2878,18 +2881,17 @@ class VisionTargets(Node):
                     and not VisionTargets.sdk_param_get_rejection(reason_text)):
                 side, low, orientation, height, depth = self.a2_low_pick
                 self.a2_low_pick = None
-                # Leave the high hover before approaching the opposite rim.
-                if self.target_index == 1:
-                    self.post_grasp_targets = [
-                        (f'{side}_pick_low_return', 'joints', self.arm_positions['pre', side], None)]
+                # After opening, keep the selected yaw and cross at high-hover Z.
+                crossing = self.target_index == 1
+                hover_z = self.position1_tip[2] if crossing else low[2] + height
                 self.targets.clear()
-                for dz in (height, -depth):
-                    tip = (*low[:2], low[2] + dz)
+                for z in (hover_z, low[2] - depth):
+                    tip = (*low[:2], z)
                     flange, q = flange_target_from_tip(tip, orientation, self.tool_tip_offset_z_m)
                     self.targets.append((side, flange, q, tip))
-                self.position1_solution = self.position1_goal = self.position1_tip = None
+                self.a2_low_crossing = crossing
                 self.yaw_candidates = None
-                self.target_index = self.yaw_index = 0
+                self.yaw_index = 0
                 self.state = 'next'
                 self.next_at = time.monotonic() + .2
                 self.report('a2_back_low_fallback', arm=side, edge_m=low,
@@ -3262,6 +3264,7 @@ class VisionTargets(Node):
                             elbow_y_limit_m=self.elbow_position2_y_m + (-.03 if parsed[0][0][1] > 0 else .03))
             self.pick_opening = None
             self.a2_low_pick = None
+            self.a2_low_crossing = False
             self.a3_grasp = is_a3
             self.a3_stage = 'translate'
             self.a3_orientation = None

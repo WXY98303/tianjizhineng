@@ -370,18 +370,25 @@ def test_a2_back_low_once(monkeypatch,side,stage,label):
         node.on_control_status(s,NS(data=json.dumps(dict(state='rejected',task_id='high',
             reason='No feasible A2 orientation (arm0 IK/path): arm0 IK failed: -1010'))))
     else:
+        s.position1_tip=plan['hover_m']
+        s.position1_solution=s.yaw_candidates[0]
+        s.pick_open_id=42
         reject('high')
     low=tuple(2*c-h for c,h in zip(plan['center_m'],plan['edge_m']))
     assert reports[-1][0]=='a2_back_low_fallback'
-    assert s.targets[0][3]==pytest.approx((*low[:2],low[2]+.03))
+    z=plan['hover_m'][2] if stage else low[2]+.03
+    assert s.targets[0][3]==pytest.approx((*low[:2],z))
     assert s.targets[1][3]==pytest.approx((*low[:2],low[2]-.005))
-    assert s.target_index==0 and s.state=='next'
-    if stage:
-        node.send_post_grasp_next(s)
-        assert sent[-1][0]==side+'_joints'
-        node.on_control_status(s,NS(data=json.dumps(dict(state='completed',task_id='pre'))))
+    assert s.target_index==stage and s.state=='next' and not s.post_grasp_targets
     node.send_next(s)
-    assert sent[-1][0]==side+'_ptp'
+    if stage:
+        assert sent[-1][0]==side+'_pose'
+        node.on_control_status(s,NS(data=json.dumps(dict(state='completed',task_id='cross'))))
+        assert s.state=='next' and s.target_index==1 and s.pick_open_id==42
+        node.send_next(s)
+        assert [x[0] for x in sent[-2:]]==[side+'_pose']*2
+    else:
+        assert sent[-1][0]==side+'_ptp'
     reject('low')
     assert s.post_grasp_targets[0][0]==side+'_ik_recovery_pre'
     assert s.ik_recovery_wait_state=='awaiting_second_target'
