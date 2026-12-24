@@ -4,6 +4,7 @@ import math
 import time
 import threading
 from .body_kinematics import LunaBodyKinematics
+from .sdk_ops import GET_PARAM_FAILED, PARAM_GET_ATTEMPTS, PARAM_GET_RETRY_DELAY_S
 
 FREQUENCY = 50
 
@@ -17,6 +18,21 @@ STOP_MASK = (1 << 0) | (1 << 1) | (1 << BODY)
 SDK_LOG_MASK = (1 << 2) | (1 << 3)
 
 
+def _read_param_float(engine, name):
+    """Retry transient SDK=-12 UDP parameter timeouts while still connected."""
+    link_state = getattr(engine.robot, 'check_link_state', None)
+    ret, value = GET_PARAM_FAILED, 0.
+    for attempt in range(max(1, PARAM_GET_ATTEMPTS)):
+        ret, value = engine.recovery_call(engine.robot.param_get_float, name)
+        if ret != GET_PARAM_FAILED or attempt + 1 >= PARAM_GET_ATTEMPTS:
+            return ret, value
+        if link_state is not None and link_state() != 1:
+            return ret, value
+        if PARAM_GET_RETRY_DELAY_S > 0:
+            time.sleep(PARAM_GET_RETRY_DELAY_S)
+    return ret, value
+
+
 class Engine:
     def __init__(self, robot, helpers, ik_type, config, on_upload=None):
         self.robot, self.h, self.ik_type, self.c = robot, helpers, ik_type, config
@@ -25,6 +41,7 @@ class Engine:
         self.on_upload = on_upload
         self.cancel_requested = threading.Event()
         self.cartesian_rate_limits = None
+        self.rated_rate_limits = {}
         self.motion_metrics = {}
         self.active = False
         self.faulted = False
@@ -71,6 +88,8 @@ class Engine:
         # No old trajectory may be resumed: fresh planning uses the new feedback.
         self.active = False
         self.cartesian_rate_limits = None
+        if hasattr(self, 'rated_rate_limits'):
+            self.rated_rate_limits.clear()
         self.connect()
         self.check_cancel()
         return {'reconnected': True}
@@ -112,6 +131,8 @@ class Engine:
         if self.active:
             raise ValueError('Motion active; stop before requesting error reset')
         self.faulted = True
+        if hasattr(self, 'rated_rate_limits'):
+            self.rated_rate_limits.clear()
         self.recovery_stop_requested = False
         self.recovery_stage = 'link_check'
         mode_transition_pending = False
@@ -160,7 +181,7 @@ class Engine:
             for joint in range(6):
                 pair = []
                 for suffix in ('LimitNeg', 'LimitPos'):
-                    ret, value = self.recovery_call(self.robot.param_get_float, f'R.B.L{joint}.BASIC.{suffix}')
+                    ret, value = _read_param_float(self, f'R.B.L{joint}.BASIC.{suffix}')
                     self.h.check(ret, f'Body joint{joint + 1} {suffix}')
                     pair.append(value)
                 self.h.finite(pair)
@@ -178,8 +199,7 @@ class Engine:
                 for joint in range(2):
                     pair = []
                     for suffix in ('LimitNeg', 'LimitPos'):
-                        ret, value = self.recovery_call(self.robot.param_get_float,
-                                                        f'R.H.L{joint}.BASIC.{suffix}')
+                        ret, value = _read_param_float(self, f'R.H.L{joint}.BASIC.{suffix}')
                         self.h.check(ret, f'Head joint{joint+1} {suffix}')
                         pair.append(value)
                     self.h.finite(pair)
@@ -310,6 +330,7 @@ class Engine:
     def read_cartesian_rate_limits(self, moving):
         """Respect per-joint controller ratings and active POSITION percentages."""
         sg = self.robot.get_sg_dict()
+        cache = getattr(self, 'rated_rate_limits', None)
         result = {}
         for arm in moving:
             self.check_cancel()
@@ -318,22 +339,26 @@ class Engine:
             self.h.finite(ratios)
             if not all(0 < value <= 100 for value in ratios):
                 raise ValueError(f'arm{arm} invalid controller speed/acceleration ratios: {ratios}')
-            rated = [[], []]
-            for joint in range(7):
-                for kind, suffix in enumerate(('VelMax', 'AccMax')):
-                    ret, value = self.recovery_call(self.robot.param_get_float,
-                                                   f'R.A{arm}.L{joint}.BASIC.{suffix}')
-                    self.h.check(ret, f'arm{arm} joint{joint+1} {suffix}')
-                    self.h.finite([value])
-                    if value <= 0:
-                        raise ValueError(f'arm{arm} joint{joint+1} invalid {suffix}: {value}')
-                    rated[kind].append(value)
+            rated = cache.get(('arm', arm)) if cache is not None else None
+            if rated is None:
+                rated = [[], []]
+                for joint in range(7):
+                    for kind, suffix in enumerate(('VelMax', 'AccMax')):
+                        ret, value = _read_param_float(self, f'R.A{arm}.L{joint}.BASIC.{suffix}')
+                        self.h.check(ret, f'arm{arm} joint{joint+1} {suffix}')
+                        self.h.finite([value])
+                        if value <= 0:
+                            raise ValueError(f'arm{arm} joint{joint+1} invalid {suffix}: {value}')
+                        rated[kind].append(value)
+                rated = (tuple(rated[0]), tuple(rated[1]))
+                if cache is not None:
+                    cache[('arm', arm)] = rated
             planning_speed=min(ratios[0],self.c.speed)
             planning_acc=min(ratios[1],self.c.acc)
             result[arm] = {
                 'planning_vel_ratio':planning_speed,'planning_acc_ratio':planning_acc,
                 'vel_ratio': ratios[0], 'acc_ratio': ratios[1], 'headroom': .9,
-                'rated_speed_deg_s': rated[0], 'rated_acc_deg_s2': rated[1],
+                'rated_speed_deg_s': list(rated[0]), 'rated_acc_deg_s2': list(rated[1]),
                 'speed': [min(self.c.cartesian_joint_speed, v*planning_speed/100*.9) for v in rated[0]],
                 'acceleration': [min(self.c.cartesian_joint_acc, a*planning_acc/100*.9) for a in rated[1]],
             }
@@ -342,22 +367,28 @@ class Engine:
 
     def read_body_rate_limits(self):
         """Read six torso ratings and respect the active POSITION ratios."""
+        self.check_cancel()
         settings = self.robot.get_sg_dict()['body']['set']
         ratios = [float(settings[key]) for key in ('vel_ratio', 'acc_ratio')]
         self.h.finite(ratios)
         if not all(0 < value <= 100 for value in ratios):
             raise ValueError('Invalid body speed/acceleration ratios')
-        rated = [[], []]
-        for joint in range(6):
-            for kind, suffix in enumerate(('VelMax', 'AccMax')):
-                self.check_cancel()
-                ret, value = self.recovery_call(self.robot.param_get_float,
-                                                f'R.B.L{joint}.BASIC.{suffix}')
-                self.h.check(ret, f'Body joint{joint+1} {suffix}')
-                self.h.finite([value])
-                if value <= 0:
-                    raise ValueError(f'Body joint{joint+1} invalid {suffix}: {value}')
-                rated[kind].append(value)
+        cache = getattr(self, 'rated_rate_limits', None)
+        rated = cache.get('body') if cache is not None else None
+        if rated is None:
+            rated = [[], []]
+            for joint in range(6):
+                for kind, suffix in enumerate(('VelMax', 'AccMax')):
+                    self.check_cancel()
+                    ret, value = _read_param_float(self, f'R.B.L{joint}.BASIC.{suffix}')
+                    self.h.check(ret, f'Body joint{joint+1} {suffix}')
+                    self.h.finite([value])
+                    if value <= 0:
+                        raise ValueError(f'Body joint{joint+1} invalid {suffix}: {value}')
+                    rated[kind].append(value)
+            rated = (tuple(rated[0]), tuple(rated[1]))
+            if cache is not None:
+                cache['body'] = rated
         return {'vel_ratio': ratios[0], 'acc_ratio': ratios[1],
                 'speed': [min(self.c.body_cartesian_joint_speed, v*min(ratios[0],self.c.body_speed)/100*.9)
                           for v in rated[0]],
@@ -373,16 +404,21 @@ class Engine:
         self.h.finite(ratios)
         if not all(0 < value <= 100 for value in ratios):
             raise ValueError('Invalid head speed/acceleration ratios')
-        rated = [[], []]
-        for joint in range(2):
-            for kind, suffix in enumerate(('VelMax', 'AccMax')):
-                ret, value = self.recovery_call(self.robot.param_get_float,
-                                                f'R.H.L{joint}.BASIC.{suffix}')
-                self.h.check(ret, f'Head joint{joint+1} {suffix}')
-                self.h.finite([value])
-                if value <= 0:
-                    raise ValueError(f'Invalid head joint{joint+1} {suffix}: {value}')
-                rated[kind].append(value)
+        cache = getattr(self, 'rated_rate_limits', None)
+        rated = cache.get('head') if cache is not None else None
+        if rated is None:
+            rated = [[], []]
+            for joint in range(2):
+                for kind, suffix in enumerate(('VelMax', 'AccMax')):
+                    ret, value = _read_param_float(self, f'R.H.L{joint}.BASIC.{suffix}')
+                    self.h.check(ret, f'Head joint{joint+1} {suffix}')
+                    self.h.finite([value])
+                    if value <= 0:
+                        raise ValueError(f'Invalid head joint{joint+1} {suffix}: {value}')
+                    rated[kind].append(value)
+            rated = (tuple(rated[0]), tuple(rated[1]))
+            if cache is not None:
+                cache['head'] = rated
         return {'vel_ratio': ratios[0], 'acc_ratio': ratios[1],
                 'speed': [min(self.c.cartesian_joint_speed, v*min(ratios[0],self.c.speed)/100*.9)
                           for v in rated[0]],
@@ -478,6 +514,8 @@ class Engine:
                             failures.append(f'Exit emergency stop failed: {exc}')
         finally:
             self.linked = False
+            if hasattr(self, 'rated_rate_limits'):
+                self.rated_rate_limits.clear()
             try:
                 self.robot.cleanup()
             finally:

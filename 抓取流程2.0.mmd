@@ -427,7 +427,7 @@ flowchart TD
         PAYLOAD_GATE -- "无效或控制忙" --> ERROR
         FLOW_A2 -- "缺失 / 全零 position2" --> ERROR
         P1_RETRY -- "三段预检查失败且尚未接近：保持预备位发no" --> A1_PREFLIGHT_NO["保留持件/第一或第二件等待阶段<br/>开放拍照门，等待合法目标"]
-        P1_RETRY -- "其他规划拒绝且候选耗尽" --> IK_RECOVER
+        P1_RETRY -- "其他规划拒绝且候选耗尽 / 执行前SDK=-12或Y约束拒绝" --> IK_RECOVER
         IK_RECOVER["操作臂pre→躯干回body_photo<br/>不增加J4，恢复完成向waitingforphoto发送非retained纯文本no并开放MQTT收件门控，继续等待合法目标，保留持件计数<br/>恢复完成返回原首/第二件等待阶段"]
         IK_RECOVER -. "恢复失败" .-> ERROR
         P2_RETRY -- "规划拒绝且次数耗尽" --> IK_RECOVER

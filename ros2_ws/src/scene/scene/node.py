@@ -2216,6 +2216,38 @@ class VisionTargets(Node):
         return (bool(re.search(r'arm[01] .*IK', reason)) or
                 bool(re.search(r'joint\d+ exceeds limits(?:/max_delta)?', reason)))
 
+    @staticmethod
+    def sdk_param_get_rejection(reason):
+        return isinstance(reason, str) and bool(re.search(r'\bSDK=-12\b', reason))
+
+    @staticmethod
+    def recoverable_grasp_rejection(reason):
+        if not isinstance(reason, str):
+            return False
+        return (VisionTargets.retryable_ik_rejection(reason) or
+                VisionTargets.sdk_param_get_rejection(reason) or
+                bool(re.search(r'arm[01] (?:elbow|tool-tip) Y constraint failed', reason)))
+
+    def start_ik_recovery(self, side, reason, wait_state=None):
+        self.grasp_target = None
+        self.yaw_candidates = None
+        self.restore_mode = False
+        self.joint_restore_steps = None
+        self.body_shift_m = 0.
+        self.body_target_x_m = None
+        self.body_lower_m = 0.
+        self.ik_recovery_wait_state = (
+            wait_state if wait_state is not None else
+            ('awaiting_second_target' if getattr(self, 'front_grasp_arms', []) else 'idle'))
+        self.grasp_photo_ready = False
+        self.post_grasp_targets = [
+            (f'{side}_ik_recovery_pre', 'joints', self.arm_positions['pre', side], None),
+            VisionTargets.photo_target(self, 'ik_recovery_body_photo'),
+        ]
+        self.state = 'next'
+        self.next_at = time.monotonic() + .2
+        self.report('ik_recovery_started', arm=side, reason=reason)
+
     def on_control_status(self, message):
         try:
             status = json.loads(message.data)
@@ -2364,13 +2396,15 @@ class VisionTargets(Node):
                 self.last_task_id = task_id
                 self.a3_motion_pending = False
                 side = self.targets[0][0] if self.targets else None
-                reason = f'Outside A3 {self.a3_stage} {state}: {status.get("reason", "")}'
+                reason_text = status.get('reason', '')
+                reason = f'Outside A3 {self.a3_stage} {state}: {reason_text}'
                 recover_ik = (state == 'rejected' and not getattr(self, 'saw_motion', False)
                               and self.a3_stage in ('translate', 'descend')
                               and side is not None
-                              and VisionTargets.retryable_ik_rejection(status.get('reason', '')))
+                              and VisionTargets.recoverable_grasp_rejection(reason_text))
                 if (recover_ik and self.a3_stage == 'translate' and
-                        getattr(self, 'pick_opening', None) and getattr(self, 'a3_pick_choices', None)):
+                        getattr(self, 'pick_opening', None) and getattr(self, 'a3_pick_choices', None) and
+                        not VisionTargets.sdk_param_get_rejection(reason_text)):
                     self.state = 'next'
                     self.next_at = time.monotonic() + .2
                     self.report('retrying_orientation', arm=side, reason=reason,
@@ -2378,20 +2412,8 @@ class VisionTargets(Node):
                     return
                 self.targets.clear()
                 if recover_ik:
-                    self.grasp_target = None
-                    self.yaw_candidates = None
-                    self.restore_mode = False
-                    self.joint_restore_steps = None
-                    self.ik_recovery_wait_state = self.a2_wait_state
-                    self.grasp_photo_ready = False
-                    self.post_grasp_targets = [
-                        (f'{side}_ik_recovery_pre', 'joints', self.arm_positions['pre', side], None),
-                        VisionTargets.photo_target(self, 'ik_recovery_body_photo'),
-                    ]
                     self.a3_stage = 'ik_recovery'
-                    self.state = 'next'
-                    self.next_at = time.monotonic() + .2
-                    self.report('ik_recovery_started', arm=side, reason=reason)
+                    VisionTargets.start_ik_recovery(self, side, reason, wait_state=self.a2_wait_state)
                 else:
                     self.state = 'fault'
                     self.report('rejected', reason=reason)
@@ -2409,9 +2431,17 @@ class VisionTargets(Node):
             elif state in ('rejected', 'fault', 'stopped'):
                 self.last_task_id = task_id
                 self.outside_grasp_pending = False
+                side = self.targets[0][0] if self.targets else None
+                reason_text = status.get('reason', '')
+                reason = f'Outside grasp preset control {state}: {reason_text}'
                 self.targets.clear()
-                self.state = 'fault'
-                self.report('rejected', reason=f'Outside grasp preset control {state}: {status.get("reason", "")}')
+                if (state == 'rejected' and not getattr(self, 'saw_motion', False)
+                        and side is not None
+                        and VisionTargets.sdk_param_get_rejection(reason_text)):
+                    VisionTargets.start_ik_recovery(self, side, reason)
+                else:
+                    self.state = 'fault'
+                    self.report('rejected', reason=reason)
             return
         if getattr(self, 'body_pre_grasp_pending', False):
             if state in ('running', 'recovering'):
@@ -2425,9 +2455,17 @@ class VisionTargets(Node):
             elif state in ('rejected', 'fault', 'stopped'):
                 self.last_task_id = task_id
                 self.body_pre_grasp_pending = False
+                side = self.targets[0][0] if self.targets else None
+                reason_text = status.get('reason', '')
+                reason = f'Body pre-grasp control {state}: {reason_text}'
                 self.targets.clear()
-                self.state = 'idle'
-                self.report('rejected', reason=f'Body pre-grasp control {state}: {status.get("reason", "")}')
+                if (state == 'rejected' and not getattr(self, 'saw_motion', False)
+                        and side is not None
+                        and VisionTargets.sdk_param_get_rejection(reason_text)):
+                    VisionTargets.start_ik_recovery(self, side, reason)
+                else:
+                    self.state = 'idle'
+                    self.report('rejected', reason=reason)
             return
         if getattr(self, 'body_shift_pending', False):
             if state in ('running', 'recovering'):
@@ -2442,9 +2480,17 @@ class VisionTargets(Node):
             elif state in ('rejected', 'fault', 'stopped'):
                 self.last_task_id = task_id
                 self.body_shift_pending = False
+                side = self.targets[0][0] if self.targets else None
+                reason_text = status.get('reason', '')
+                reason = f'Body shift control {state}: {reason_text}'
                 self.targets.clear()
-                self.state = 'idle'
-                self.report('rejected', reason=f'Body shift control {state}: {status.get("reason", "")}')
+                if (state == 'rejected' and not getattr(self, 'saw_motion', False)
+                        and side is not None
+                        and VisionTargets.sdk_param_get_rejection(reason_text)):
+                    VisionTargets.start_ik_recovery(self, side, reason)
+                else:
+                    self.state = 'idle'
+                    self.report('rejected', reason=reason)
             return
         if getattr(self, 'body_lower_pending', False):
             if state in ('running', 'recovering'):
@@ -2459,9 +2505,17 @@ class VisionTargets(Node):
             elif state in ('rejected', 'fault', 'stopped'):
                 self.last_task_id = task_id
                 self.body_lower_pending = False
+                side = self.targets[0][0] if self.targets else None
+                reason_text = status.get('reason', '')
+                reason = f'Body lower control {state}: {reason_text}'
                 self.targets.clear()
-                self.state = 'idle'
-                self.report('rejected', reason=f'Body lower control {state}: {status.get("reason", "")}')
+                if (state == 'rejected' and not getattr(self, 'saw_motion', False)
+                        and side is not None
+                        and VisionTargets.sdk_param_get_rejection(reason_text)):
+                    VisionTargets.start_ik_recovery(self, side, reason)
+                else:
+                    self.state = 'idle'
+                    self.report('rejected', reason=reason)
             return
         if (getattr(self, 'preset_name', None) is not None and
                 any((self.preset_name, kind) in getattr(self, 'arm_positions', {})
@@ -2774,7 +2828,7 @@ class VisionTargets(Node):
               and getattr(self, 'target_index', None) == 1
               and getattr(self, 'position1_goal', None) is not None
               and getattr(self, 'descent_retry_count', 0) < getattr(self, 'a1_descent_max_retries', 4) and self.allow_tool_z_rotation
-              and (self.retryable_ik_rejection(status.get('reason', ''))
+              and (getattr(self, 'retryable_ik_rejection', VisionTargets.retryable_ik_rejection)(status.get('reason', ''))
                    or (status.get('planning_error') == 'cartesian_plan_limit'
                        and status.get('terminal') is True
                        and not status.get('reconnect_required')
@@ -2783,7 +2837,7 @@ class VisionTargets(Node):
             return
         elif (state == 'rejected' and not self.saw_motion and not self.restore_mode
               and (self.allow_tool_z_rotation or getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3'))
-              and self.retryable_ik_rejection(status.get('reason', '')) and
+              and getattr(self, 'retryable_ik_rejection', VisionTargets.retryable_ik_rejection)(status.get('reason', '')) and
               self.yaw_candidates is not None and self.yaw_index + 1 < len(self.yaw_candidates)):
             self.last_task_id = task_id
             self.yaw_index += 1
@@ -2800,15 +2854,18 @@ class VisionTargets(Node):
                     self.save_record(self.tool_z_angle_file, {**current, 'restore_uncertain': True})
                 except (OSError, ValueError) as exc:
                     self.get_logger().warning(f'Could not mark interrupted joint restore: {exc}')
+            reason_text = status.get('reason', '')
+            retryable_ik = getattr(self, 'retryable_ik_rejection', VisionTargets.retryable_ik_rejection)
             exhausted = (state == 'rejected' and not self.restore_mode and
                          self.yaw_candidates is not None and
                          self.yaw_index + 1 == len(self.yaw_candidates) and
                          (self.allow_tool_z_rotation or getattr(self, 'grasp_flow', 'A1') in ('A2', 'A3')) and
-                         self.retryable_ik_rejection(status.get('reason', '')))
+                         retryable_ik(reason_text))
             count = len(self.yaw_candidates) if exhausted else None
             recover_ik = (state == 'rejected' and not self.saw_motion and not self.restore_mode
                           and getattr(self, 'grasp_flow', 'A1') in ('A1', 'A2', 'A3')
-                          and self.retryable_ik_rejection(status.get('reason', '')))
+                          and (retryable_ik(reason_text)
+                               or VisionTargets.recoverable_grasp_rejection(reason_text)))
             recovery_side = self.targets[0][0] if recover_ik and self.targets else None
             self.targets.clear()
             self.grasp_target = None
@@ -2816,20 +2873,11 @@ class VisionTargets(Node):
             self.state = 'idle'
             self.restore_mode = False
             self.joint_restore_steps = None
-            reason = f'Arm control {state}: {status.get("reason", "")}'
+            reason = f'Arm control {state}: {reason_text}'
             if exhausted:
                 reason += f'; all {count} tool Z orientations rejected'
             if recovery_side is not None:
-                self.ik_recovery_wait_state = ('awaiting_second_target'
-                    if getattr(self, 'front_grasp_arms', []) else 'idle')
-                self.grasp_photo_ready = False
-                self.post_grasp_targets = [
-                    (f'{recovery_side}_ik_recovery_pre', 'joints', self.arm_positions['pre', recovery_side], None),
-                    VisionTargets.photo_target(self, 'ik_recovery_body_photo'),
-                ]
-                self.state = 'next'
-                self.next_at = time.monotonic() + .2
-                self.report('ik_recovery_started', arm=recovery_side, reason=reason)
+                VisionTargets.start_ik_recovery(self, recovery_side, reason)
             else:
                 self.report('rejected', reason=reason)
 

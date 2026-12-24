@@ -26,7 +26,7 @@ from .config import DEFAULTS
 from .conversions import finite
 from .engine import Engine
 from .native_ik import bind_native_ik
-from .sdk_ops import tracking_sample
+from .sdk_ops import tracking_sample, read_param
 from .safety import validate_goal, line_error, EntryStateChanged
 from .body_kinematics import LunaBodyKinematics, pose_error
 from .body_cartesian import plan_body_line
@@ -233,16 +233,17 @@ class Bridge(Node):
         cache = getattr(self, '_elbow_geometry_cache', {})
         key = (self.session, arm)
         if key not in cache:
-            ret, kind = self.engine.robot.param_get_int(f'R.A{arm}.BASIC.Type')
+            ret, kind = read_param(self.engine.robot.param_get_int, self.engine.robot,
+                                   f'R.A{arm}.BASIC.Type', self.engine.check_cancel)
             self.engine.h.check(ret, 'Read elbow robot type')
             if kind != 1017:
                 raise ValueError('Elbow constraint requires Pilot CCS geometry')
             dimensions = []
             for joint, field in ((0,'D'), (2,'D'), (4,'D'), (3,'A'), (7,'D')):
-                self.engine.check_cancel()
                 name = (f'R.A{arm}.FLANGE.{field}' if joint == 7
                         else f'R.A{arm}.L{joint}.DH.{field}')
-                ret, value = self.engine.robot.param_get_float(name)
+                ret, value = read_param(self.engine.robot.param_get_float, self.engine.robot,
+                                        name, self.engine.check_cancel)
                 self.engine.h.check(ret, 'Read elbow DH dimensions')
                 dimensions.append(value)
             finite(dimensions)

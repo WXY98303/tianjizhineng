@@ -98,6 +98,10 @@ a1_rank_candidates默认true：A1首次前往position1（含允许的下降失�
 预检查失败且接近尚未执行时，不再排队回pre/body_photo，直接发送非retained纯文本no、开放拍照门，保留原第一/第二件等待阶段和已有持件；普通A1保持当前pre，越界例外保持outside预备位。取消/故障/断连或已经执行的失败不走该捷径。仅接近轨迹上传执行，进给/夹爪/回退仍保持原顺序，后续按新鲜实际反馈重新规划校验；预检查不是实物夹持或环境全局碰撞保证。普通A2/A3不增加此三段检查，执行时下降失败后的既有恢复仍保留。
 a1_rank_candidates=false保留原顺序尝试并跳过三段预检查；两套A1配置当前均为true。dry_run只预览，不调用SDK评分。本次三段预检查尚未部署tianji、未实机验证。
 
+驱动静态参数缓存与执行前被拒恢复（2026-12-24更新，尚未部署）
+gento_driver按连接会话缓存手臂/躯干/头部关节静态额定参数VelMax/AccMax（reset/reconnect/close清缓存），每次仍实时读取get_sg_dict()里的vel_ratio/acc_ratio重新计算限速限加；同时对参数读取的偶发SDK=-12（FUNC_RET_GET_PARAM_FAILED）在链路在线且未取消时最多重试3次（间隔20ms，覆盖限速限加、初始化限位及肘部DH几何参数）。
+scene在抓取各阶段（A1/A2/A3接近/下降及躯干/越界预备位）若执行前（未收到running/recovering、非restore_mode、非断连/故障/停止）收到SDK=-12或肘部/尖端Y约束拒绝，自动排入操作臂回pre→躯干回body_photo→向waitingforphoto发送非retained纯文本no并重开拍照门，恢复原首/第二件等待阶段及已有持件（不浪费绕Z重试）；恢复步骤本身失败、驱动故障锁定或已开始运动后失败仍停止报错，不循环恢复。
+
 
 入口与分类
 整机启动后，start启用自动循环并请求车辆到S6；到站后自动grasp，已在S6可直接grasp。

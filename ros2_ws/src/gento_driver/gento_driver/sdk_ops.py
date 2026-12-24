@@ -1,9 +1,28 @@
 """Small read/validation primitives for the sole SDK owner. No motion planner."""
 import math
+import time
+
+GET_PARAM_FAILED = -12
+PARAM_GET_ATTEMPTS = 3
+PARAM_GET_RETRY_DELAY_S = 0.02
 
 
 def check(result,operation):
     if result!=0:raise RuntimeError(f'{operation} failed: SDK={result}')
+
+
+def read_param(getter,robot,name,checkpoint=None,
+               attempts=PARAM_GET_ATTEMPTS,delay_s=PARAM_GET_RETRY_DELAY_S):
+    link_state=getattr(robot,'check_link_state',None)
+    ret,value=GET_PARAM_FAILED,0
+    for attempt in range(max(1,attempts)):
+        if checkpoint:checkpoint()
+        ret,value=getter(name)
+        if checkpoint:checkpoint()
+        if ret!=GET_PARAM_FAILED or attempt+1>=attempts:return ret,value
+        if link_state is not None and link_state()!=1:return ret,value
+        if delay_s>0:time.sleep(delay_s)
+    return ret,value
 
 
 def finite(values):
@@ -23,9 +42,8 @@ def read_limits(robot,arm,checkpoint=None):
     for joint in range(7):
         pair=[]
         for suffix in ('LimitNeg','LimitPos'):
-            if checkpoint:checkpoint()
-            ret,value=robot.param_get_float(f'R.A{arm}.L{joint}.BASIC.{suffix}')
-            if checkpoint:checkpoint()
+            ret,value=read_param(robot.param_get_float,robot,
+                                 f'R.A{arm}.L{joint}.BASIC.{suffix}',checkpoint)
             check(ret,f'arm{arm} joint{joint+1} {suffix}')
             pair.append(value)
         finite(pair)
