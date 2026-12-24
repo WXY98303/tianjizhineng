@@ -4,7 +4,7 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
-    # grasp 夹后手臂复合直线，按原始position2判断，阈值包含边界；单位m。
+    # grasp 夹后先Z抬升到位、再XY平移，按原始position2判断，阈值包含边界；单位m。
     # offset为body_base下的有符号位移；0可关闭对应位移，夹后躯干不动。
     a2_pick_move_lift_height_m: 0.05
     a2_pick_move_x_near_threshold_m: 0.5

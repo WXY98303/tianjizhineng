@@ -915,6 +915,8 @@ class VisionTargets(Node):
             self.pick_hold_id = message.command_id
             self.post_grasp_targets = [
                 (f'{side}_pick_lift', 'cartesian', None, None),
+                *([(f'{side}_pick_translate', 'cartesian', None, None)]
+                  if any(self.pick_lift_offset[:2]) else []),
                 (f'{side}_pick_release', 'gripper', self.pick_opening, None),
                 (f'{side}_pick_pre', 'joints', self.arm_positions['pre', side], None),
                 VisionTargets.photo_target(self, 'a2_body_photo_restore'),
@@ -1108,7 +1110,7 @@ class VisionTargets(Node):
                             motion_mode='dual_joints', joints_rad=list(message.position))
                 return True
         side = 'right' if step.startswith('right_') else 'left'
-        if step.endswith('_pick_lift'):
+        if step.endswith(('_pick_lift', '_pick_translate')):
             feedback = getattr(self, 'pick_feedback', None)
             if (not feedback or time.monotonic() - feedback[0] >= 1. or
                     feedback[1].command_id != self.pick_hold_id):
@@ -1121,7 +1123,7 @@ class VisionTargets(Node):
             if not Alignment.torque_hold(feedback[1]):
                 self.report('pick_continue_without_hold', step=step,
                             command_id=self.pick_hold_id, position_m=feedback[1].position_m)
-        if step.endswith('_pick_lift'):
+        if step.endswith(('_pick_lift', '_pick_translate')):
             current = self.current_arm_pose(side)
             if current is None:
                 self.post_grasp_targets.clear()
@@ -1130,7 +1132,8 @@ class VisionTargets(Node):
                 return False
             pos = current.pose.position
             dx, dy, dz = self.pick_lift_offset
-            target = (pos.x + dx, pos.y + dy, pos.z + dz)
+            target = ((pos.x, pos.y, pos.z + dz) if step.endswith('_pick_lift') else
+                      (pos.x + dx, pos.y + dy, pos.z))
             orientation = tuple(getattr(current.pose.orientation, axis) for axis in 'xyzw')
         if mode == 'gripper':
             return self.send_gripper(side, target, step)
@@ -1173,7 +1176,7 @@ class VisionTargets(Node):
         constrained = ((getattr(self, 'outside_elbow_grasp', False) and mode == 'cartesian'
                         and step in ('retreat', 'left_retreat', 'right_retreat',
                                      'left_occluded_retreat', 'right_occluded_retreat'))
-                       or (step.endswith('_pick_lift') and getattr(self, 'a3_grasp', False)))
+                       or (step.endswith(('_pick_lift', '_pick_translate')) and getattr(self, 'a3_grasp', False)))
         if constrained:
             publisher = self.elbow_target_publishers[side]
         if publisher.get_subscription_count() == 0:
