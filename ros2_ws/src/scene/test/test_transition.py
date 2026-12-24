@@ -981,3 +981,28 @@ def test_right_fault_during_j5_then_again_during_left_regrasp(monkeypatch):
         if n.state == 'awaiting_second_target':
             break
     assert n.state == 'awaiting_second_target' and n.grasp_photo_ready
+
+
+@pytest.mark.parametrize('owner', ['left', 'right'])
+def test_external_clamp_continues_on_holding_output_without_current_confirmation(monkeypatch, owner):
+    cls, n, sent, _ = mock_scene(monkeypatch, owner, 'front')
+    helper = other(owner)
+    for task in range(40):
+        step(cls, n, sent, task)
+        if n.place_step == ('holder_clamp', helper):
+            break
+    assert n.place_step == ('holder_clamp', helper)
+    assert sent[-1][1].action == 6 and sent[-1][1].allow_empty
+    arm, target, kind, when = n.gripper_pending
+    n.gripper_pending = (arm, target, kind, when - .2)
+    state = grip(n.alignment.command + 1, .02)
+    state.at_target = False
+    state.torque_cycle_completed = True
+    cls.on_gripper_state(n, helper, state)
+    assert n.state == 'next' and n.alignment.support_id == state.command_id
+    assert n.alignment.check_support(n)
+    step(cls, n, sent, 100)
+    assert n.place_step == ('owner_release', owner)
+    state.torque_cycle_completed = False
+    cls.on_gripper_state(n, helper, state)
+    assert n.state == 'fault'

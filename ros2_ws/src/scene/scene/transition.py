@@ -165,7 +165,8 @@ class Alignment:
 
     @staticmethod
     def torque_hold(state):
-        return state.target_active and getattr(state, 'torque_holding', False)
+        return state.target_active and (getattr(state, 'torque_holding', False) or
+                                        getattr(state, 'torque_cycle_completed', False))
 
     @staticmethod
     def pick_done(state):
