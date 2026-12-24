@@ -142,3 +142,35 @@ def test_a3_diameter_and_turn_do_not_follow_a2_parameters(monkeypatch,side):
     assert node.j6_target(scene,side)==pytest.approx(-.23 if side=='left' else .23)
     scene.grasp_flow='A2'
     assert node.j6_target(scene,side)==pytest.approx(-1.1 if side=='left' else 1.1)
+
+
+@pytest.mark.parametrize('flow', ['a2', 'a3'])
+@pytest.mark.parametrize('side,x,y,expected', [
+    ('left', .60, .10, (.12, .14, .08)),
+    ('right', .90, -.10, (-.13, -.15, .08)),
+    ('left', .70, .20, (0., -.16, .08)),
+    ('right', .70, -.20, (0., .17, .08)),
+    ('left', .70, .15, (0., 0., .08)),
+])
+def test_custom_pick_move_settings(flow, side, x, y, expected):
+    from scene.action_parameters import pick_move_offset
+    custom = dict(lift_height_m=.08, x_near_threshold_m=.60, x_far_threshold_m=.90,
+                  x_near_offset_m=.12, x_far_offset_m=-.13,
+                  y_center_min_m=-.10, y_center_max_m=.10,
+                  y_center_left_offset_m=.14, y_center_right_offset_m=-.15,
+                  y_left_outer_threshold_m=.20, y_right_outer_threshold_m=-.20,
+                  y_left_outer_offset_m=-.16, y_right_outer_offset_m=.17)
+    node = SimpleNamespace(**{f'{flow}_pick_move_{key}': value for key, value in custom.items()})
+    assert pick_move_offset(node, flow, (x, y, 0.), side) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('key,value', [('x_near_threshold_m', .9),
+                                      ('y_center_min_m', .1),
+                                      ('y_right_outer_threshold_m', 0.)])
+def test_pick_move_threshold_order_rejected(key, value):
+    values = {name: bounds[0] for name, bounds in ACTION_PARAMETERS.items()}
+    values[f'a2_pick_move_{key}'] = value
+    node = SimpleNamespace(declare_parameter=lambda *args: None,
+                           get_parameter=lambda name: SimpleNamespace(value=values[name]))
+    with pytest.raises(ValueError, match='a2 pick move'):
+        declare_actions(node)

@@ -5,6 +5,21 @@
 # 工件矩形范围仍在workpieceRange.yaml；这里不放MQTT/网络/部署设置。
 scene_vision_targets:
   ros__parameters:
+    # grasp 夹后手臂复合直线，按原始position2判断，阈值包含边界；单位m。
+    # offset为body_base下的有符号位移；0可关闭对应位移，夹后躯干不动。
+    a3_pick_move_lift_height_m: 0.05
+    a3_pick_move_x_near_threshold_m: 0.5
+    a3_pick_move_x_far_threshold_m: 0.8
+    a3_pick_move_x_near_offset_m: 0.1
+    a3_pick_move_x_far_offset_m: -0.1
+    a3_pick_move_y_center_min_m: -0.05
+    a3_pick_move_y_center_max_m: 0.05
+    a3_pick_move_y_center_left_offset_m: 0.1
+    a3_pick_move_y_center_right_offset_m: -0.1
+    a3_pick_move_y_left_outer_threshold_m: 0.15
+    a3_pick_move_y_right_outer_threshold_m: -0.15
+    a3_pick_move_y_left_outer_offset_m: -0.1
+    a3_pick_move_y_right_outer_offset_m: 0.1
     # grasp 正面大圆相对最高边沿的悬停高度和下探深度，单位 m。
     a3_front_pick_hover_height_m: 0.040
     a3_front_pick_depth_m: 0.010

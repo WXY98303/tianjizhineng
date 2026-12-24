@@ -56,6 +56,43 @@ ACTION_PARAMETERS = {
 }
 
 
+PICK_MOVE_PARAMETERS = {
+    'lift_height_m': (0.05, 0.0, 1.0),
+    'x_near_threshold_m': (0.5, -10.0, 10.0),
+    'x_far_threshold_m': (0.8, -10.0, 10.0),
+    'x_near_offset_m': (0.1, -1.0, 1.0),
+    'x_far_offset_m': (-0.1, -1.0, 1.0),
+    'y_center_min_m': (-0.05, -10.0, 10.0),
+    'y_center_max_m': (0.05, -10.0, 10.0),
+    'y_center_left_offset_m': (0.1, -1.0, 1.0),
+    'y_center_right_offset_m': (-0.1, -1.0, 1.0),
+    'y_left_outer_threshold_m': (0.15, -10.0, 10.0),
+    'y_right_outer_threshold_m': (-0.15, -10.0, 10.0),
+    'y_left_outer_offset_m': (-0.1, -1.0, 1.0),
+    'y_right_outer_offset_m': (0.1, -1.0, 1.0),
+}
+for flow in ('a2', 'a3'):
+    for suffix, bounds in PICK_MOVE_PARAMETERS.items():
+        ACTION_PARAMETERS[f'{flow}_pick_move_{suffix}'] = bounds
+
+
+def pick_move_offset(node, flow, position, side):
+    def read(suffix):
+        key = f'{flow.lower()}_pick_move_{suffix}'
+        return getattr(node, key, ACTION_PARAMETERS[key][0])
+    x, y = position[:2]
+    dx = (read('x_near_offset_m') if x <= read('x_near_threshold_m') else
+          read('x_far_offset_m') if x >= read('x_far_threshold_m') else 0.)
+    dy = 0.
+    if read('y_center_min_m') <= y <= read('y_center_max_m'):
+        dy = read(f'y_center_{side}_offset_m')
+    elif side == 'left' and y >= read('y_left_outer_threshold_m'):
+        dy = read('y_left_outer_offset_m')
+    elif side == 'right' and y <= read('y_right_outer_threshold_m'):
+        dy = read('y_right_outer_offset_m')
+    return dx, dy, read('lift_height_m')
+
+
 def pick_settings(node, flow, back):
     prefix = flow.lower() + ('_back_pick_' if back else '_front_pick_')
 
@@ -90,6 +127,15 @@ def declare_actions(node):
                          ('central_grasp_right_heading_min_deg', 'central_grasp_right_heading_max_deg')):
         if getattr(node, lower) >= getattr(node, upper):
             raise ValueError(f'{lower} must be less than {upper}')
+
+    for flow in ('a2', 'a3'):
+        def read(suffix):
+            return getattr(node, f'{flow}_pick_move_{suffix}')
+        if read('x_near_threshold_m') >= read('x_far_threshold_m'):
+            raise ValueError(f'{flow} pick move requires near X threshold < far X threshold')
+        if not (read('y_right_outer_threshold_m') < read('y_center_min_m') <=
+                read('y_center_max_m') < read('y_left_outer_threshold_m')):
+            raise ValueError(f'{flow} pick move Y thresholds must be ordered outside the central interval')
 
     heading_span = (node.outside_a1_positive_y_heading_max_deg
                     - node.outside_a1_positive_y_heading_min_deg)

@@ -24,7 +24,7 @@ from std_msgs.msg import Empty, Int8, String
 from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
-from .action_parameters import grasp_home_lift, pick_settings
+from .action_parameters import grasp_home_lift, pick_settings, pick_move_offset
 from .transition import (Alignment, RightClampRecovery, RightOwnerRecovery,
                          RightSupportRegraspRecovery, handover_steps, other as opposite_arm)
 from .place import parse_place_target, car_position, flange_place_target
@@ -3219,16 +3219,7 @@ class VisionTargets(Node):
                         self.a2_y_constraint['mode'] = 'a3_pick_tip_only'
                     small = label in ('无遮挡背面', '有遮挡背面')
                     self.pick_side = side
-                    raw_x, raw_y = range_position[:2]
-                    dx = .10 if raw_x <= .50 else -.10 if raw_x >= .80 else 0.
-                    dy = 0.
-                    if -.05 <= raw_y <= .05:
-                        dy = .10 if side == 'left' else -.10
-                    elif raw_y >= .15 and side == 'left':
-                        dy = -.10
-                    elif raw_y <= -.15 and side == 'right':
-                        dy = .10
-                    self.pick_lift_offset = (dx, dy, .050)
+                    self.pick_lift_offset = pick_move_offset(self, flow, range_position, side)
                     hover_height, depth, self.pick_opening = pick_settings(self, flow, small)
                     if not is_a3:
                         target_diameter = (getattr(self, 'a2_back_diameter_m', .080) if small else
@@ -3241,7 +3232,7 @@ class VisionTargets(Node):
                                 label=label, diameter_m=target_diameter,
                                 hover_m=hover, down_m=down, opening_m=self.pick_opening,
                                 jaw_axis_xyz=rotate_vector(fixed_orientation, (1., 0., 0.)),
-                                lift_m=.050, arm_offset_m=self.pick_lift_offset, body_lift_m=0., reset_with_pre=True)
+                                lift_m=self.pick_lift_offset[2], arm_offset_m=self.pick_lift_offset, body_lift_m=0., reset_with_pre=True)
                 elif is_a3:
                     start = (edge if label == '无遮挡背面' else
                         high_side_inset(position2, parsed[0][1],
