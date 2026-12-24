@@ -491,6 +491,80 @@ class RightClampRecovery:
         a.support_id = right.command_id
 
 
+class RightSupportRegraspRecovery(RightClampRecovery):
+    """Recover the external support while the stationary left arm regrips."""
+
+    def __init__(self, node):
+        super().__init__(node)
+        a = node.alignment
+        self.paused = True  # J5 already completed. No trajectory to pause or resume.
+        self.task = node.last_task_id
+        self.pending = node.gripper_pending
+        self.original_width = a.feedback('right').position_m
+        self.left_id = a.command + 1
+        self.left_confirmed = False
+        self.step = 'support_reclamp'
+        self.check_pose(node)
+
+    def check_pose(self, node):
+        a = node.alignment
+        left = node.current_arm_joints('left')
+        right = node.current_arm_joints('right')
+        body = node.current_body_joints()
+        if any(q is None or len(q) != size or not all(map(math.isfinite, q))
+               for q, size in ((left, 7), (right, 7), (body, 6), (a.helper_joints, 7))):
+            raise ValueError('Missing joint feedback during support recovery')
+        expected = list(a.transition['left'])
+        expected[4] = a.goal
+        if (max(map(abs, body)) > .005 or
+                any(abs(x-y) > .005 for x, y in zip(left, expected)) or
+                any(abs(x-y) > .005 for x, y in zip(right, a.helper_joints))):
+            raise ValueError('Arm or torso moved during support recovery')
+        return left[4]
+
+    def observe(self, node, side, state):
+        a = node.alignment
+        if side == 'left':
+            if (not state.valid or state.error_code or not state.enabled
+                    or not math.isfinite(state.position_m)
+                    or state.command_id not in (self.left_id - 1, self.left_id)):
+                raise ValueError('Unexpected left grip during support recovery')
+            if self.left_done(a, state):
+                self.left_confirmed = True
+            elif self.left_confirmed:
+                raise ValueError('Left inner grip lost during support recovery')
+            return
+        super().observe(node, side, state)
+        if state.command_id == self.old_id + 1 and a.current_hold(state):
+            if not math.isfinite(state.position_m) or abs(state.position_m - self.original_width) > .002:
+                raise ValueError('Right support width changed by over 2 mm')
+
+    def left_done(self, alignment, state):
+        return state.command_id == self.left_id and alignment.inner_done(state, alignment.regrasp)
+
+    def advance(self, node):
+        now = time.monotonic()
+        if now - self.pending[3] > 15.:
+            raise ValueError('Inner regrasp timed out during support recovery')
+        if self.cleared and not self.left_confirmed:
+            if now - self.started > 6.:
+                raise ValueError('No confirmed left regrasp during support recovery')
+            return False
+        if not super().advance(node):
+            return False
+        # Await a fresh left sample through grip_done, including its attachment
+        # and orientation checks. Never publish the original left MOVE again.
+        node.gripper_pending = self.pending
+        node.place_step = ('owner_regrasp', 'left')
+        node.state = 'gripper_waiting'
+        return False
+
+    def resume(self, node, right, j5):
+        if node.place_actions[:2] != [('owner_regrasp', 'left'), ('holder_release', 'right')]:
+            raise ValueError('Unexpected support recovery sequence')
+        node.alignment.support_id = right.command_id
+
+
 class RightOwnerRecovery(RightClampRecovery):
     """Recover the right inner grip before the helper has approached."""
 

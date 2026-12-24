@@ -25,7 +25,8 @@ from std_srvs.srv import Trigger
 
 from .arm_positions import load_arm_positions, load_photo_config
 from .action_parameters import grasp_home_lift, pick_settings
-from .transition import Alignment, RightClampRecovery, RightOwnerRecovery, handover_steps, other as opposite_arm
+from .transition import (Alignment, RightClampRecovery, RightOwnerRecovery,
+                         RightSupportRegraspRecovery, handover_steps, other as opposite_arm)
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
@@ -725,6 +726,21 @@ class VisionTargets(Node):
                 turning = self.place_active and side == alignment.owner and self.place_step == alignment.turn_step
                 if turning:
                     alignment.check_owner_grip()
+                if (monitoring and side == 'right' and alignment.owner == 'left'
+                        and self.state == 'gripper_waiting' and self.control_state == 'completed'
+                        and self.place_step == ('owner_regrasp', 'left')
+                        and self.gripper_pending
+                        and self.gripper_pending[:3] == ('left', alignment.regrasp, 'owner_regrasp')
+                        and alignment.command is not None and alignment.fixed_pose is not None
+                        and message.valid and not message.enabled and message.error_code == 128
+                        and message.command_id == alignment.support_id):
+                    alignment.recovery = RightSupportRegraspRecovery(self)
+                    alignment.recovery_count += 1
+                    alignment.states[side] = (time.monotonic() - age_ns * 1e-9, message)
+                    self.state = 'alignment_recovery'
+                    self.report('alignment_support_recovery_started', command_id=message.command_id,
+                                recovery_count=alignment.recovery_count, error_code=128)
+                    return
                 support_turn = monitoring and self.place_step == ('align_j5', 'left')
                 owner_turn = turning and self.place_step == ('turn_right_j5', 'right')
                 if (side == 'right' and (support_turn or owner_turn)

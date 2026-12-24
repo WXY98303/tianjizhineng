@@ -294,7 +294,10 @@ flowchart TD
         RECLAMP -- "从实测角度继续剩余 J5" --> ALIGN_ROTATE
         PAUSE_J5 -. "未停稳、急停或恢复失败" .-> ERROR
         RECLAMP -. "复夹失败或反馈异常" .-> ERROR
-        ALIGN_ROTATE -. "再次故障、其他失夹或超限" .-> ERROR
+        ALIGN_ROTATE -. "左爪重新内撑期间，右外夹当前命令128失能" .-> SUPPORT_RECOVER["保留左爪命令，等待内撑确认和右爪清错使能<br/>复核双臂与躯干，右爪复夹确认电流保持和开度差≤2mm"]
+        SUPPORT_RECOVER -- "再次确认左内撑、姿态并重建附着" --> ALIGN_EXIT
+        SUPPORT_RECOVER -. "恢复失败、停止或超时" .-> ERROR
+        ALIGN_ROTATE -. "其他失夹或超限" .-> ERROR
         A1_ORDER -- "第二件" --> SECOND_PRE --> SECOND_BODY_GATE
         SECOND_BODY_GATE -- "动过躯干" --> SECOND_PHOTO_BODY --> FINAL_BODY
         SECOND_BODY_GATE -- "未动过" --> FINAL_BODY

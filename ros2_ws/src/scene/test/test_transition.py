@@ -859,3 +859,122 @@ def test_zero_home_lift_goes_directly_to_body_home(monkeypatch, first):
     step(cls, n, sent, 2)
     assert [name for name, _ in sent] == ['body_joints']
     assert list(sent[0][1].position) == [0.] * 6
+
+
+def regrasp_fault(cls, n, code=128):
+    fault = grip(n.alignment.support_id, .021806)
+    fault.enabled = fault.target_active = False
+    fault.error_code = code
+    cls.on_gripper_state(n, 'right', fault)
+
+
+def recover_support(cls, n):
+    a = n.alignment
+    cleared = grip(a.support_id, .021806)
+    cleared.homed = True
+    cleared.at_target = cleared.target_active = False
+    cls.on_gripper_state(n, 'right', cleared)
+    cls.tick(n)
+    assert n.state == 'alignment_recovery' and a.recovery.sent is None
+    left = grip(a.command + 1, .021, True)
+    cls.on_gripper_state(n, 'left', left)
+    cls.tick(n)
+    return left
+
+
+@pytest.mark.parametrize('problem', ['none', 'stop', 'wrong_width', 'other_error', 'timeout',
+                                      'lost_left', 'wrong_id', 'body_motion', 'new_fault'])
+def test_right_support_recovery_during_owner_regrasp(monkeypatch, problem):
+    cls, n, sent, reports = pending_alignment(monkeypatch, 'left', 'owner_regrasp')
+    a = n.alignment
+    count = len(sent)
+    pending = n.gripper_pending
+    regrasp_fault(cls, n, 4 if problem == 'other_error' else 128)
+    if problem == 'other_error':
+        assert n.state == 'fault' and len(sent) == count
+        return
+    assert n.state == 'alignment_recovery' and len(sent) == count
+    if problem == 'stop':
+        cls.on_control_status(n, NS(data=json.dumps(dict(state='stopped'))))
+    elif problem == 'timeout':
+        a.recovery.started -= 7
+        cls.tick(n)
+    elif problem == 'wrong_id':
+        cls.on_gripper_state(n, 'left', grip(a.command + 2, .021, True))
+    else:
+        if problem == 'body_motion':
+            n.current_body_joints = lambda: (.1,)*6
+        left = recover_support(cls, n)
+        if problem != 'body_motion':
+            assert len(sent) == count + 1 and sent[-1][0] == 'right_gripper'
+            assert sent[-1][1].position_m == a.clamp
+            if problem == 'lost_left':
+                cls.on_gripper_state(n, 'left', grip(left.command_id, 0.))
+            elif problem == 'new_fault':
+                regrasp_fault(cls, n)
+            else:
+                held = grip(a.support_id + 1, .030 if problem == 'wrong_width' else .021, True)
+                held.homed = True
+                cls.on_gripper_state(n, 'right', held)
+                cls.tick(n)
+    if problem != 'none':
+        assert n.state == 'fault' and not n.place_actions
+        return
+    assert n.state == 'gripper_waiting' and n.gripper_pending == pending
+    assert a.support_id == held.command_id and a.recovery is None
+    n.gripper_pending = (*pending[:3], pending[3] - .2)
+    cls.on_gripper_state(n, 'left', left)
+    assert n.state == 'next' and a.fixed_pose is None
+    step(cls, n, sent, 80)
+    assert n.place_step == ('holder_release', 'right')
+    assert [name for name, _ in sent[count:]] == ['right_gripper', 'right_gripper']
+
+
+def test_right_fault_during_j5_then_again_during_left_regrasp(monkeypatch):
+    cls, n, sent, _ = interrupted_j5(monkeypatch)
+    a = n.alignment
+    confirm_pause(cls, n)
+    clear_right(cls, n)
+    cls.tick(n)
+    hold = grip(a.support_id + 1, .0184913, True)
+    hold.homed = True
+    cls.on_gripper_state(n, 'right', hold)
+    cls.tick(n)
+    for task in range(50, 70):
+        step(cls, n, sent, task)
+        if n.place_step == ('owner_regrasp', 'left'):
+            break
+    assert n.place_step == ('owner_regrasp', 'left')
+    stamp, held = a.states['right']
+    a.states['right'] = stamp - .65, held
+    pending = n.gripper_pending
+    n.gripper_pending = (*pending[:3], pending[3] - .79)
+    left = grip(a.command + 1, a.regrasp)
+    cls.on_gripper_state(n, 'left', left)
+    assert a.waiting_for_support
+    regrasp_fault(cls, n)
+    assert a.recovery_count == 2
+    assert sum(name == 'pause' for name, _ in sent) == 1
+    # During the shared RS485 clear both feedback streams can go silent.
+    a.recovery.started -= 1.89
+    for side, (stamp, state) in a.states.items():
+        a.states[side] = (stamp - 2., state)
+    cls.tick(n)
+    cls.on_gripper_state(n, 'left', left)
+    cleared = grip(held.command_id, .021806)
+    cleared.homed = True
+    cleared.at_target = cleared.target_active = False
+    cls.on_gripper_state(n, 'right', cleared)
+    cls.tick(n)
+    assert sent[-1][0] == 'right_gripper'
+    reclamped = grip(held.command_id + 1, .01853, True)
+    reclamped.homed = True
+    cls.on_gripper_state(n, 'right', reclamped)
+    cls.tick(n)
+    cls.on_gripper_state(n, 'left', left)
+    assert n.state == 'next' and n.place_actions[0] == ('holder_release', 'right')
+    for task in range(80, 110):
+        step(cls, n, sent, task)
+        if n.state == 'awaiting_second_target':
+            break
+    assert n.state == 'awaiting_second_target' and n.grasp_photo_ready
