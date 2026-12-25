@@ -50,7 +50,7 @@ flowchart TD
         FLOW_A2{"A2：position2 存在且非全零？<br/>位置及姿态均已通过解析校验"}
         FLOW_A2_OK["记录flow=A2、tilt_deg=α<br/>position2为162mm圆心，按position2.Y首次选臂<br/>按grasp_process外夹或拨动，完成后复拍<br/>不附着、不计数；无J4增量"]
         TARGET_STAGE{"本轮等待第一件还是第二件？"}
-        VISION_WAIT -- "持一件后第6条有效目标" --> SINGLE_PLACE["单件放置，保留背面交接"] --> PLACE_CMD
+        VISION_WAIT -- "持一件后有效目标数超过 second_vision_limit（默认5）" --> SINGLE_PLACE["单件放置，保留背面交接"] --> PLACE_CMD
         PHOTO_REQUEST -- "持一件且只余1坑，跳过复拍" --> SINGLE_PLACE
         PHOTO_REQUEST --> VISION_WAIT
         VISION_WAIT --> MESSAGE_GATE

@@ -128,19 +128,22 @@ def test_auto_s6_arrival_preserves_ready_check(monkeypatch):
     scene.send_parallel_grippers.assert_not_called()
 
 
-def test_sixth_second_target_goes_to_place_before_filtering(monkeypatch):
+@pytest.mark.parametrize('limit', [0, 2, 5, 8])
+def test_second_target_limit_goes_to_place_before_filtering(monkeypatch, limit):
     from test_a2 import make_scene, payload
     cls, scene, sent, reports = make_scene(monkeypatch, 'right', second=True)
     scene.workpiece_range = dict(x_min=.7, x_max=.94, y_min=-.25, y_max=.25)
-    for i in range(1, 7):
+    from scene.node import read_second_vision_limit
+    scene.second_vision_limit = read_second_vision_limit({} if limit == 5 else {'second_vision_limit': limit})
+    for i in range(1, limit + 2):
         scene.queue = payload('right', tilt=10.)
         cls.tick(scene)
         assert scene.second_vision_count == i
-        if i <= 5:
+        if i <= limit:
             assert scene.state == 'awaiting_second_target' and scene.grasp_photo_ready
     assert scene.state == 'next' and not scene.grasp_photo_ready
-    assert len([m for m in sent if m[0] == 'mqtt']) == 5
-    assert reports[-2] == ('single_workpiece_place', dict(reason='vision_limit', received=6))
+    assert len([m for m in sent if m[0] == 'mqtt']) == limit
+    assert reports[-2] == ('single_workpiece_place', dict(reason='vision_limit', received=limit+1))
     assert scene.post_grasp_targets[-1][0].endswith('_empty_carry')
 
 
@@ -179,3 +182,11 @@ def test_replayed_handover_target_does_not_count_twice(monkeypatch):
     cls.tick(scene)
     assert scene.second_vision_count == 5 and not scene.replaying_second_target
     assert not any(event == 'single_workpiece_place' for event, _ in reports)
+
+
+@pytest.mark.parametrize('value', [-1, True, 2.5, '5', None])
+def test_invalid_second_vision_limit(monkeypatch, value):
+    import_scene_node(monkeypatch)
+    from scene.node import read_second_vision_limit
+    with pytest.raises(ValueError, match='second_vision_limit'):
+        read_second_vision_limit({'second_vision_limit': value})

@@ -51,6 +51,16 @@ def grasp_home_lift_steps(node):
 PHOTO_PRESETS = ('body_photo', 'body_photo1', 'body_photo2')
 
 
+DEFAULT_SECOND_VISION_LIMIT = 5
+
+
+def read_second_vision_limit(config):
+    limit = config.get('second_vision_limit', DEFAULT_SECOND_VISION_LIMIT)
+    if type(limit) is not int or limit < 0:
+        raise ValueError('second_vision_limit must be a non-negative integer')
+    return limit
+
+
 class VisionTargets(Node):
     def __init__(self):
         super().__init__('scene_vision_targets')
@@ -182,10 +192,11 @@ class VisionTargets(Node):
         self.declare_parameter('grasp_config_file',
                                str(Path(get_package_share_directory('scene')) / 'config' / 'grasp.yaml'))
         config = yaml.safe_load(Path(self.get_parameter('grasp_config_file').value).read_text())
+        self.second_vision_limit = read_second_vision_limit(config)
         self.grasp_process = config['grasp_process']
         if self.grasp_process not in ('stir', 'grasp'):
             raise ValueError('grasp_process must be stir or grasp')
-        self.get_logger().info(f'A2/A3 grasp_process={self.grasp_process}')
+        self.get_logger().info(f'A2/A3 grasp_process={self.grasp_process} second_vision_limit={self.second_vision_limit}')
         self.grasp_photo_preset, photos = load_photo_config(self.get_parameter('photo_position_file').value)
         self.arm_positions = load_arm_positions(self.get_parameter('arm_positions_file').value, photos)
         self.workpiece_range = load_workpiece_range(self.get_parameter('workpiece_range_file').value)
@@ -3247,8 +3258,9 @@ class VisionTargets(Node):
                          or any(face in ('front', 'back') for face in
                                 getattr(self, 'workpiece_faces', {}).values()))):
                 self.second_vision_count = getattr(self, 'second_vision_count', 0) + 1
-                self.report('second_vision_received', count=self.second_vision_count, label=label)
-                if self.second_vision_count > 5:
+                limit = getattr(self, 'second_vision_limit', DEFAULT_SECOND_VISION_LIMIT)
+                self.report('second_vision_received', count=self.second_vision_count, limit=limit, label=label)
+                if self.second_vision_count > limit:
                     VisionTargets.place_single_workpiece(self, 'vision_limit')
                     return
             outside_range = (bounds is not None and
