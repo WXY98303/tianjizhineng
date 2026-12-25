@@ -27,7 +27,8 @@ from .arm_positions import load_arm_positions, load_photo_config
 from .action_parameters import grasp_home_lift, pick_settings, pick_move_offset
 from .transition import (Alignment, RightClampRecovery, RightOwnerRecovery, OwnerPreTurnRecovery,
                          RightSupportRegraspRecovery, handover_steps, other as opposite_arm)
-from .pick_retry import retry_guard, retry_tolerances
+from .pick_retry import (RepeatedPickGuard, failed_pose_match, remember_failed_pose,
+                         retry_guard, retry_tolerances)
 from .place import parse_place_target, car_position, flange_place_target
 from .car_http import CarHttpClient, CarNavigation
 from .workpiece_range import load_workpiece_range, position2_in_range, outside_y_a1
@@ -1559,6 +1560,9 @@ class VisionTargets(Node):
         self.grasp_entry_arrived = False
         # Placement releases attachments, but the previous round's grasp history
         # must also be cleared before counting the next pair of workpieces.
+        self.failed_grasp_poses = []
+        self.active_grasp_pose = None
+        self.repeated_pick_guard = None
         self.front_grasp_arms = []
         self.second_grasp_skipped = False
         self.back_first_arm = None
@@ -2342,6 +2346,8 @@ class VisionTargets(Node):
                     self.targets.clear()
                     already_pre = not (getattr(self, 'outside_elbow_grasp', False)
                                        or getattr(self, 'position1_goal', None))
+                    if not VisionTargets.sdk_param_get_rejection(status['reason']):
+                        remember_failed_pose(self, side, status['reason'])
                     VisionTargets.start_ik_recovery(self, side, status['reason'], already_pre=already_pre)
                     self.report('a1_preflight_rejected', reason=status['reason'], already_pre=already_pre)
                     return
@@ -2424,6 +2430,8 @@ class VisionTargets(Node):
                     return
                 self.targets.clear()
                 if recover_ik:
+                    if not VisionTargets.sdk_param_get_rejection(reason_text):
+                        remember_failed_pose(self, side, reason_text)
                     self.a3_stage = 'ik_recovery'
                     VisionTargets.start_ik_recovery(self, side, reason, wait_state=self.a2_wait_state)
                 else:
@@ -2929,6 +2937,8 @@ class VisionTargets(Node):
             if exhausted:
                 reason += f'; all {count} tool Z orientations rejected'
             if recovery_side is not None:
+                if not VisionTargets.sdk_param_get_rejection(reason_text):
+                    remember_failed_pose(self, recovery_side, reason_text)
                 VisionTargets.start_ik_recovery(self, recovery_side, reason)
             else:
                 self.report('rejected', reason=reason)
@@ -3319,6 +3329,19 @@ class VisionTargets(Node):
             if outside_low:
                 selected_arm = 'right' if selection_y >= 0. else 'left'
                 routed = [(selected_arm, target) for _, target in routed]
+            # Match before closing the photo gate or queuing a handover/body motion.
+            arm = central_arm if self.state == 'awaiting_second_target' else routed[0][0]
+            failure_key = None
+            if not self.dry_run and range_position is not None and any(range_position):
+                failure_key = RepeatedPickGuard.record(arm, label, (range_position, parsed[0][1]))
+                match = failed_pose_match(self, failure_key)
+                if match is not None:
+                    previous_flow, distance, angle = match
+                    self.report('failed_grasp_ignored', arm=arm, flow=flow, previous_flow=previous_flow,
+                                position2_m=range_position, position_delta_m=distance,
+                                orientation_delta_deg=angle)
+                    VisionTargets.notify_ignored_target(self)
+                    return
             if flow == 'A1':
                 self.repeated_pick_guard = None
             self.grasp_photo_ready = False
@@ -3377,6 +3400,7 @@ class VisionTargets(Node):
             self.outside_grasp_done = False
             self.a1_ranking_pending = False
             if not self.dry_run:
+                self.active_grasp_pose = failure_key
                 self.report('grasp_started', grasp=2 if second_grasp else 1,
                             arm=routed[0][0], label=label, flow=flow, tilt_deg=tilt_deg)
             self.grasp_flow = flow

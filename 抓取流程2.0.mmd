@@ -133,7 +133,9 @@ flowchart TD
         REPLAY_SECOND["把暂存 MQTT 重新放入内部队列并重新解析<br/>不再次请求照片；第二件仍用原抓取臂<br/>之后 A2 复拍不会再交接首件"]
         SECOND_HANDOVER -- "是：先检查原抓取臂Y范围" --> BACK_Y_ALLOWED{"第二件Y范围合法？"}
         BACK_Y_ALLOWED -- "否" --> SECOND_RANGE_NO
-        BACK_Y_ALLOWED -- "是" --> SAVE_SECOND --> HAND_BODY --> HAND_SOURCE
+        BACK_Y_ALLOWED -- "是" --> BEFORE_HANDOVER_MEMORY{"原抓取臂命中本轮失败记录？"}
+        BEFORE_HANDOVER_MEMORY -- "是" --> SECOND_RANGE_NO
+        BEFORE_HANDOVER_MEMORY -- "否" --> SAVE_SECOND --> HAND_BODY --> HAND_SOURCE
         HAND_SOURCE -- "左臂持有" --> LEFT_SOURCE --> RIGHT_RECEIVER --> RIGHT_APPROACH --> RIGHT_GRIP --> CAPTURE
         HAND_SOURCE -- "右臂持有" --> RIGHT_SOURCE --> LEFT_RECEIVER --> LEFT_APPROACH --> LEFT_GRIP --> CAPTURE
         CAPTURE --> SOURCE_RELEASE --> RECEIVER_RETREAT --> HAND_PRE --> REPLAY_SECOND --> ELBOW_EXCEPTION
@@ -150,9 +152,12 @@ flowchart TD
         BODY_Z_GATE{"有效 position2.Z≤0.50 m<br/>且 body_z_lower_m＞0？"}
         BODY_Z["读取最新 body_base 躯干位姿<br/>沿世界 Z 直线下降 body_z_lower_m<br/>默认 0.00 m，即关闭；等待完成"]
         MOTION_FLOW{"当前记录的 flow？"}
-        FIRST_LEFT --> PREP_FLOW
-        FIRST_RIGHT --> PREP_FLOW
-        SECOND_ALLOWED -- "范围内" --> PREP_FLOW
+        FIRST_LEFT --> FAILURE_MEMORY
+        FIRST_RIGHT --> FAILURE_MEMORY
+        SECOND_ALLOWED -- "范围内" --> FAILURE_MEMORY
+        FAILURE_MEMORY{"本轮 A1/A2/A3 已有同臂同面规划失败？<br/>原始位置距离≤2cm 且姿态差≤10°"}
+        FAILURE_MEMORY -- "是" --> SECOND_RANGE_NO
+        FAILURE_MEMORY -- "否" --> PREP_FLOW
         PREP_FLOW{"当前flow为A2或A3？"}
         PREP_FLOW -- "是" --> A2_J6 --> BODY_X_RULE
         PREP_FLOW -- "否：A1" --> TURN_STAGE

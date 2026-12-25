@@ -144,3 +144,91 @@ def test_two_completed_cycles_then_third_is_skipped(monkeypatch, flow, second):
     node.tick(s)
     assert sent[motion_count:] == [('mqtt', ('waitingforphoto', 'no'), {'qos': 0, 'retain': False})]
     assert s.grasp_photo_ready and s.repeated_pick_guard.count == 2
+
+
+@pytest.mark.parametrize('flow', ['A1', 'A2', 'A3'])
+@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize('second', [False, True])
+def test_failed_pose_replay_skips_motion_after_recovery(monkeypatch, flow, side, second):
+    node, s, sent, reports = make_scene(monkeypatch, side, second=second)
+    s.grasp_process = 'grasp'
+    s.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
+    data = json.loads(payload(side, '无遮挡正面', tilt=10. if flow == 'A1' else 60.))
+    if flow == 'A3':
+        data['position2']['y'] = .40 if side == 'left' else -.40
+    phase, hold = s.state, s.attached_workpiece
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    assert s.grasp_flow == flow
+    s.state = 'waiting'
+    s.saw_motion = False
+    s.a3_motion_pending = flow == 'A3'
+    s.a1_ranking_pending = flow == 'A1'
+    s.a3_pick_choices = []
+    s.outside_grasp_pending = False
+    reason = 'arm0 IK failed: -1010'
+    if flow == 'A1':
+        reason = 'No feasible A1 orientation in 24 evaluated candidates: ' + reason
+    node.on_control_status(s, NS(data=json.dumps(dict(state='rejected', task_id='bad', reason=reason))))
+    assert len(s.failed_grasp_poses) == 1
+    for i in range(len(s.post_grasp_targets)):
+        node.send_post_grasp_next(s)
+        node.on_control_status(s, NS(data=json.dumps(dict(state='completed', task_id=str(i)))))
+    assert s.state == phase and s.grasp_photo_ready
+    node.request_grasp_photo(s)
+    data['position2']['x'] += .001
+    s.queue = json.dumps(data).encode()
+    count = len(sent)
+    node.tick(s)
+    assert sent[count:] == [('mqtt', ('waitingforphoto', 'no'), {'qos': 0, 'retain': False})]
+    assert reports[-1][0] == 'failed_grasp_ignored'
+    assert s.state == phase and s.grasp_photo_ready and s.attached_workpiece == hold
+
+
+def test_failure_memory_scope_and_new_grasp(monkeypatch):
+    from scene.pick_retry import failed_pose_match
+    node, s, _, _ = make_scene(monkeypatch, 'left')
+    key = RepeatedPickGuard.record
+    s.failed_grasp_poses = [(key('left', '无遮挡背面', pose()), 'A1'),
+                            (key('right', '无遮挡正面', pose(.1)), 'A2')]
+    assert failed_pose_match(s, key('left', '有遮挡背面', pose(.02, 10., -1)))[0] == 'A1'
+    assert failed_pose_match(s, key('right', '无遮挡正面', pose(.1)))[0] == 'A2'
+    for arm, label, target in [('right', '无遮挡背面', pose()), ('left', '无遮挡正面', pose()),
+                               ('left', '无遮挡背面', pose(.021)), ('left', '无遮挡背面', pose(0.,11.))]:
+        assert failed_pose_match(s, key(arm, label, target)) is None
+    s.grasp_require_s6_ready = False
+    s.send_parallel_grippers = lambda step: None
+    s.state = 'waiting'
+    node.handle_start(s, NS(data='grasp'))
+    assert len(s.failed_grasp_poses) == 2
+    s.state = 'idle'
+    node.handle_start(s, NS(data='grasp'))
+    assert not s.failed_grasp_poses and s.active_grasp_pose is None
+
+
+@pytest.mark.parametrize('reason,ran', [('arm0 joint4 VelMax failed: SDK=-12', False),
+                                       ('arm0 IK failed: -1010', True)])
+def test_transient_or_running_failure_not_remembered(monkeypatch, reason, ran):
+    node, s, _, _ = make_scene(monkeypatch, 'left')
+    s.queue = payload(tilt=10.)
+    node.tick(s)
+    assert s.active_grasp_pose is not None
+    s.state = 'waiting'
+    s.saw_motion = ran
+    node.on_control_status(s, NS(data=json.dumps(dict(state='rejected', task_id='error', reason=reason))))
+    assert not getattr(s, 'failed_grasp_poses', [])
+
+
+def test_failure_memory_survives_other_target_before_second_handover(monkeypatch):
+    node, s, sent, reports = make_scene(monkeypatch, 'left')
+    data = json.loads(payload('left', '无遮挡背面', tilt=10.))
+    key = RepeatedPickGuard.record('left', data['label'],
+        (tuple(data['position2'].values()), tuple(data['orientation'].values())))
+    s.failed_grasp_poses = [(key, 'A1')]
+    s.state = 'awaiting_second_target'
+    s.back_first_arm = 'left'
+    s.queue = json.dumps(data).encode()
+    node.tick(s)
+    assert reports[-1][0] == 'failed_grasp_ignored'
+    assert not s.post_grasp_targets and s.state == 'awaiting_second_target'
+    assert sent == [('mqtt', ('waitingforphoto', 'no'), {'qos': 0, 'retain': False})]
