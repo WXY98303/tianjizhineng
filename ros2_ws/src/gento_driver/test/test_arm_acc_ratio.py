@@ -32,3 +32,22 @@ def test_nine_percent_uses_each_joint_rating_without_fixed_cap(arm):
 @pytest.mark.parametrize('configured,active',[(9.,6.),(6.,9.)])
 def test_lower_active_or_configured_ratio_still_limits_planning(configured,active):
     assert limits(configured,active)[1]['acceleration'][1]==pytest.approx(24.3)
+
+
+@pytest.mark.parametrize('acc', [9., 12., 15.])
+def test_arm_acc_range(acc):
+    from gento_driver.node import validate_motion_ratios
+    validate_motion_ratios(SimpleNamespace(speed=100., acc=acc, body_speed=10., body_acc=10.))
+    assert limits(acc, 10.)[0]['acceleration'][0] == pytest.approx(450 * min(acc, 10.) * .009)
+
+
+@pytest.mark.parametrize('name,value', [
+    ('acc', 0.), ('acc', -1.), ('acc', 15.01), ('acc', float('nan')),
+    ('body_acc', 10.01), ('body_speed', 10.01), ('speed', 100.01),
+])
+def test_motion_ratio_rejection(name, value):
+    from gento_driver.node import validate_motion_ratios
+    config = SimpleNamespace(speed=15., acc=12., body_speed=8., body_acc=6.)
+    setattr(config, name, value)
+    with pytest.raises(ValueError, match=name):
+        validate_motion_ratios(config)

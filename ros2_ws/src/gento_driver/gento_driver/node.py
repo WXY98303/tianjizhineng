@@ -98,6 +98,13 @@ def wire_json(value):
     return json.dumps(clean(value),allow_nan=False)
 
 
+def validate_motion_ratios(config):
+    for name, maximum in (('speed', 100), ('acc', 15), ('body_speed', 10), ('body_acc', 10)):
+        value = getattr(config, name)
+        if not 0 < value <= maximum:
+            raise ValueError(f'{name} must be in (0, {maximum}]%, got {value}%')
+
+
 class Bridge(Node):
     def __init__(self, hardware=None):
         super().__init__('gento_driver')
@@ -115,11 +122,7 @@ class Bridge(Node):
         finite(values)
         if min(values)<=0:
             raise ValueError('Hardware limits/configuration must be positive')
-        if self.c.speed>100:
-            raise ValueError(f'speed must be at most 100%, got {self.c.speed}%')
-        for name in ('acc', 'body_speed', 'body_acc'):
-            if getattr(self.c, name)>10:
-                raise ValueError(f'{name} must be at most 10%, got {getattr(self.c, name)}%')
+        validate_motion_ratios(self.c)
         if self.c.publish_rate>100:
             raise ValueError(f'publish_rate must be at most 100 Hz, got {self.c.publish_rate} Hz')
         finite([self.c.body_z_min_m,self.c.body_z_max_m])
