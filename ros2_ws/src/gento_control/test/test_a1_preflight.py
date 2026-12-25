@@ -118,3 +118,30 @@ def test_two_attempt_limit_only_applies_to_a1_feed_preflight(monkeypatch):
     with pytest.raises(RateExceeded):
         p.cartesian(0, options[0]['position2_matrix'])
     assert [e['will_retry'] for e in events] == [True]*5 + [False]
+
+
+@pytest.mark.parametrize('feasible', [0, 1, None])
+def test_preview_translates_both_targets_without_execution(monkeypatch, feasible):
+    from gento_control import a1_ranking
+    p, candidates, _ = make_planner(0)
+    p.snapshot['body_matrix'] = [[1., 0., 0., 100.]]
+    p.snapshot['arm_bases_in_body'] = [[[0., -1., 0., 0.]]]
+    p.c.sdk_length_to_m = .001
+    original = copy.deepcopy(candidates)
+    calls = []
+
+    def rank(planner, arm, virtual, *, preview):
+        assert preview
+        calls.append(virtual)
+        if len(calls)-1 != feasible:
+            raise ValueError('No feasible A1 orientation: IK failed')
+
+    monkeypatch.setattr(a1_ranking, 'rank_candidates', rank)
+    reason = ValueError('No feasible A1 orientation: arm0 IK failed')
+    assert a1_ranking.preview_torso_x(p, 0, candidates, [.15, .05], reason) == feasible
+    assert candidates == original
+    assert len(calls) == (1 if feasible == 0 else 2)
+    for trial, displacement in zip(calls, [50., -50.]):
+        for key in ('matrix', 'position2_matrix'):
+            assert trial[0][key][1][3] == pytest.approx(original[0][key][1][3]+displacement)
+    assert a1_ranking.preview_torso_x(p, 0, candidates, [.15], ValueError(str(reason)+' SDK=-12')) is None

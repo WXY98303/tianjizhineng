@@ -2344,9 +2344,24 @@ class VisionTargets(Node):
                         and status.get('reason', '').startswith('No feasible A1 orientation')):
                     self.last_task_id = task_id
                     side = self.targets[0][0]
-                    self.targets.clear()
                     already_pre = not (getattr(self, 'outside_elbow_grasp', False)
                                        or getattr(self, 'position1_goal', None))
+                    index = status.get('a1_retry_index')
+                    options = getattr(self, 'a1_retry_x', [])
+                    if (already_pre and type(index) is int and 0 <= index < len(options)
+                            and status.get('terminal') is True
+                            and not VisionTargets.sdk_param_get_rejection(status['reason'])):
+                        self.body_shift_distance_m, self.body_target_x_m = options[index]
+                        self.a1_retry_x = options[index+1:]
+                        self.a1_retry_shift = True
+                        self.body_target_y_m = None
+                        self.yaw_candidates = None
+                        self.state = 'next'
+                        self.next_at = time.monotonic() + .2
+                        self.report('a1_body_x_retry', arm=side, distance_m=self.body_shift_distance_m,
+                                    target_x_m=self.body_target_x_m, reason=status['reason'])
+                        return
+                    self.targets.clear()
                     if not VisionTargets.sdk_param_get_rejection(status['reason']):
                         remember_failed_pose(self, side, status['reason'])
                     VisionTargets.start_ik_recovery(self, side, status['reason'], already_pre=already_pre)
@@ -3428,8 +3443,12 @@ class VisionTargets(Node):
             self.body_shift_m = 0.
             self.body_target_x_m = None
             self.body_target_y_m = None
+            self.a1_retry_x = []
+            self.a1_retry_shift = False
+            self.body_shift_distance_m = getattr(self, 'body_x_distance_m', .75)
+            self.a1_prepare_offsets = flow == 'A1' and not (outside_low or elbow_a1)
             if range_position is not None:
-                self.body_target_x_m = range_position[0] - getattr(self, 'body_x_distance_m', .75)
+                self.body_target_x_m = range_position[0] - self.body_shift_distance_m
                 direction = 1 if routed[0][0] == 'left' else -1
                 gap = getattr(self, 'body_y_distance_m', .15)
                 self.body_target_y_m = range_position[1] - direction * gap
@@ -3660,6 +3679,21 @@ class VisionTargets(Node):
             raise ValueError('Invalid body X shift')
         self.body_shift_m = max(-getattr(self, 'body_x_max_backward_m', .15),
                                 min(requested, getattr(self, 'body_x_max_forward_m', .25)))
+        if getattr(self, 'a1_retry_shift', False):
+            self.a1_retry_shift = False
+            if abs(requested) > .101 or abs(requested - self.body_shift_m) > .0001:
+                raise ValueError('A1 retry displacement no longer matches preview')
+        if getattr(self, 'a1_prepare_offsets', False):
+            self.a1_prepare_offsets = False
+            # Bound all alternatives relative to the original post-turn pose.
+            for offset in (-.05, .05):
+                distance = self.body_shift_distance_m + offset
+                x = self.body_target_x_m - offset
+                delta = x - current.pose.position.x
+                if (distance > 0 and -getattr(self, 'body_x_max_backward_m', .15)
+                        <= delta <= getattr(self, 'body_x_max_forward_m', .25)
+                        and abs(delta - self.body_shift_m) > .0001):
+                    self.a1_retry_x.append((distance, x))
         # Correct the signed gap in either direction from the measured torso pose.
         requested_y = 0.
         target_y = getattr(self, 'body_target_y_m', None)
@@ -3697,7 +3731,7 @@ class VisionTargets(Node):
                     requested_shift_y_m=requested_y, shift_y_m=self.body_shift_y_m,
                     current_y_m=current_y, limited_y=self.body_shift_y_m != requested_y,
                     limited=self.body_shift_m != requested,
-                    current_x_m=current.pose.position.x, distance_m=getattr(self, 'body_x_distance_m', .75),
+                    current_x_m=current.pose.position.x, distance_m=getattr(self, 'body_shift_distance_m', getattr(self, 'body_x_distance_m', .75)),
                     position_m=[target.pose.position.x, target.pose.position.y,
                                 target.pose.position.z])
 
@@ -3910,6 +3944,9 @@ class VisionTargets(Node):
                 if len(self.targets) < 2 or self.targets[1][0] != side:
                     raise ValueError('A1 preflight requires position1 and position2 on the same arm')
                 data['a1_position2_tip'] = list(self.targets[1][3])
+                if (getattr(self, 'a1_retry_x', None) and not data['constrained']
+                        and not getattr(self, 'position1_goal', None)):
+                    data['a1_retry_x_m'] = [x for _, x in self.a1_retry_x]
             if data['constrained']:
                 data['position2_y_m'] = self.elbow_position2_y_m
                 data['y_constraint'] = {'mode': 'a1_tip_only'}

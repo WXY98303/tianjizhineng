@@ -111,7 +111,7 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
             'min_boundary_margin_m':min_clearance}
 
 
-def rank_candidates(planner, arm, candidates, max_seconds=5.):
+def rank_candidates(planner, arm, candidates, max_seconds=5., *, preview=False):
     if not 1<=len(candidates)<=24:
         raise ValueError('A1 ranking requires 1..24 candidates')
     started=time.perf_counter()
@@ -130,7 +130,7 @@ def rank_candidates(planner, arm, candidates, max_seconds=5.):
             if best is not None and elapsed >= max_seconds:
                 stop_reason = 'time_budget'
                 break
-            if elapsed >= 45.:
+            if elapsed >= (30. if preview else 45.):
                 break
         try:
             plans,info=planner.pose_ptp(arm,candidate['matrix'])
@@ -153,6 +153,9 @@ def rank_candidates(planner, arm, candidates, max_seconds=5.):
             if any(term in str(exc).lower() for term in ('disconnected','stale session','driver busy','replan required','session changed')):raise
             summary={'yaw_deg':candidate['yaw_deg'],'rejected':str(exc)[:500]}
         summaries.append(summary)
+        if preview and best is not None:
+            stop_reason = 'preview_feasible'
+            break
     planner.check_cancel()
     if best is None:
         reasons='; '.join(s.get('rejected','') for s in summaries[:3])
@@ -211,3 +214,33 @@ def rank_a2_candidates(planner, arm, candidates, max_seconds=45.):
     return plans, chosen['matrix'], {**info, 'a1_choice': choice,
         'a2_candidates': summaries, 'a2_search_complete': len(summaries) == len(candidates),
         'a2_rank_scope': 'approach_only'}
+
+
+def preview_torso_x(planner, arm, candidates, options, failure):
+    """Return only the index of a feasible rigid X translation, never a trajectory."""
+    reason = str(failure)
+    if (not reason.startswith('No feasible A1 orientation') or 'SDK=-12' in reason
+            or not ('IK' in reason or 'exceeds limits' in reason)):
+        return None
+    snapshot = planner.snapshot
+    current_x = snapshot['body_matrix'][0][3] * .001
+    base = snapshot['arm_bases_in_body'][arm]
+    for index, x in enumerate(options):
+        planner.check_cancel()
+        dx = x - current_x
+        if not .0001 < abs(dx) <= .101:
+            continue
+        # Translate both targets by -dx in body_base, expressed in SDK axes.
+        virtual = copy.deepcopy(candidates)
+        for candidate in virtual:
+            for key in ('matrix', 'position2_matrix'):
+                for i in range(3):
+                    candidate[key][i][3] -= base[0][i] * dx / planner.c.sdk_length_to_m
+        try:
+            rank_candidates(planner, arm, virtual, preview=True)
+        except ValueError as exc:
+            if not str(exc).startswith('No feasible A1 orientation') or 'SDK=-12' in str(exc):
+                raise
+            continue
+        return index
+    return None

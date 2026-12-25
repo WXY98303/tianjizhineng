@@ -216,12 +216,17 @@ class Control(Node):
                         or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in position2_tip)):
                     raise ValueError('A1 preflight requires a position2 XYZ tip target')
                 finite(position2_tip)
+            retry_x = data.get('a1_retry_x_m', [])
+            if (not isinstance(retry_x, list) or len(retry_x) > 2
+                    or (retry_x and (position2_tip is None or constrained))
+                    or any(type(x) not in (int, float) or not math.isfinite(x) for x in retry_x)):
+                raise ValueError('Invalid A1 torso X alternatives')
             self.submit(kind, arm, SimpleNamespace(header=pose.header, pose=pose.pose,
                                                    elbow_position2_y_m=position2_y_m,
                                                    tool_tip_offset_z_m=tool_tip_offset_z_m,
                                                    y_constraint=constraint,
                                                    constrained=constrained, rank_candidates=candidates, rank_flow=rank_flow,
-                                                   a1_position2_tip=position2_tip))
+                                                   a1_position2_tip=position2_tip, a1_retry_x_m=retry_x))
         except (ValueError, TypeError, KeyError, AssertionError) as exc:
             self.status('rejected', reason=f'Invalid constrained target: {exc}')
 
@@ -354,7 +359,23 @@ class Control(Node):
                         from .a1_ranking import rank_a2_candidates
                         plans,target,info=rank_a2_candidates(planner,arm,candidates)
                     else:
-                        plans,target,info=rank_candidates(planner,arm,candidates)
+                        try:
+                            plans,target,info=rank_candidates(planner,arm,candidates)
+                        except ValueError as failure:
+                            from .a1_ranking import preview_torso_x
+                            options = getattr(msg, 'a1_retry_x_m', [])
+                            if not options or entry_retry or self.connection_lost:
+                                raise
+                            index = preview_torso_x(planner, arm, candidates, options, failure)
+                            planner.check_cancel()
+                            self.get_logger().info(
+                                f'A1 torso preview task={self.task_id} options_x_m={options} selected_index={index}')
+                            if index is None or self.connection_lost:
+                                raise
+                            # Never submit a virtual plan. Scene moves the torso separately.
+                            self.status('rejected', terminal=True, reason=str(failure),
+                                        a1_retry_index=index)
+                            return
                     goals=list(goals);goals[arm]=target
                 elif kind in ('pose','pose_elbow'):
                     plans,goals,info=planner.cartesian(arm,target)
