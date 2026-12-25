@@ -5,3 +5,5 @@
 放置回零使用 /gento_control/body/placement_home，仅接受六轴全零。驱动从当前关节反馈生成一段同步轨迹，按 50 Hz 下发，不插入 J4、J3 中间停顿。仍检查关节限位、速度、加速度和最终到位。日志标记为 Body home placement synchronized。
 
 抓取阶段的首件调姿、抓取收尾、手动回零与 end 继续使用原分段轨迹。
+
+到达坑位上方 5 cm 后，等待 photoN_A1.yaml 的 step_interval_s（默认 0.5 秒），再下降。此参数也用于普通 A2 点间及交接预备位后的等待。

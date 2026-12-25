@@ -1350,13 +1350,27 @@ def test_completed_retry_saves_final_rotation_matrix(monkeypatch, tmp_path):
     assert scene.state == 'idle' and scene.target_index == 1
 
 
-def test_second_target_waits_configured_interval_after_first_completed(monkeypatch):
+def test_place_approach_waits_step_interval(monkeypatch):
+    cls = import_scene_node(monkeypatch)
+    import scene.node as scene_module
+    monkeypatch.setattr(scene_module.time, 'monotonic', lambda: 100.)
+    step = ('approach', 'left')
+    scene = SimpleNamespace(state='waiting', last_task_id='old', waiting_task_id='first',
+                            place_step=step, place_actions=[step], interval=.2, step_interval_s=.5,
+                            report=lambda *args, **kwargs: None)
+    cls.on_control_status(scene, SimpleNamespace(data=json.dumps({
+        'state': 'completed', 'task_id': 'first'})))
+    assert scene.next_at == pytest.approx(100.5)
+
+
+@pytest.mark.parametrize('flow, delay', [('A1', 1.5), ('A2', .5)])
+def test_second_target_waits_configured_interval_after_first_completed(monkeypatch, flow, delay):
     VisionTargets = import_scene_node(monkeypatch)
     import scene.node as scene_module
     monkeypatch.setattr(scene_module.time, 'monotonic', lambda: 100.)
     scene = SimpleNamespace(
         state='waiting', control_state='running', last_task_id='old',
-        waiting_task_id='first', target_index=0, interval=1.5,
+        waiting_task_id='first', target_index=0, interval=1.5, step_interval_s=.5, grasp_flow=flow,
         targets=[('left', (1., 2., 3.), (0., 0., 0., 1.), (1., 2., 3.)),
                  ('left', (4., 5., 6.), (0., 0., 0., 1.), (4., 5., 6.))],
         yaw_candidates=[(0., (0., 0., 0., 1.))], yaw_index=0,
@@ -1367,7 +1381,7 @@ def test_second_target_waits_configured_interval_after_first_completed(monkeypat
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'first'})))
     assert scene.state == 'next' and scene.target_index == 1
-    assert scene.next_at == pytest.approx(101.5)
+    assert scene.next_at == pytest.approx(100. + delay)
     assert len(scene.targets) == 1 and scene.targets[0][0] == 'left'
     assert scene.position1_solution == (0., (0., 0., 0., 1.))
 
@@ -1983,7 +1997,7 @@ def test_reverse_handover_waits_for_left_pre_feedback(monkeypatch):
         'state': 'completed', 'task_id': 'left-pre-task'})))
     assert [step[0] for step in scene.post_grasp_targets] == [
         'left_approach', 'left_handover_grasp']
-    assert reports[-1][0] == 'handover_waiting'
+    assert reports[-1] == ('handover_waiting', {'wait_s': .5})
 
 
 def test_right_retreat_then_both_arms_return_pre_and_home(monkeypatch):
@@ -2686,7 +2700,7 @@ def test_right_approach_waits_interval_after_right_pre_completed(monkeypatch):
     scene = SimpleNamespace(
         state='waiting', waiting_task_id='right-pre-task', last_task_id='previous',
         control_state='running', post_grasp_targets=[('right_pre', 'joints', (0.,) * 7, None)],
-        interval=1.5, report=lambda state, **details: reports.append((state, details)),
+        interval=.2, step_interval_s=1.5, report=lambda state, **details: reports.append((state, details)),
         send_post_grasp_next=lambda: sent.append('right_approach'),
     )
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({

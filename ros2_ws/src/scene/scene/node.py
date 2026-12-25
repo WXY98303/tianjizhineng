@@ -86,6 +86,7 @@ class VisionTargets(Node):
             if joints is not None and (len(joints) != 7 or not all(map(math.isfinite, joints))):
                 raise ValueError(f'place_{side}_transition_point must contain seven finite joint angles')
         self.declare_parameter('interval', 1.0)
+        self.declare_parameter('step_interval_s', 0.5)
         self.declare_parameter('status_publish_rate_hz', 2.0)
         self.declare_parameter('tool_tip_offset_z_m', .20)
         self.declare_parameter('grasp_tilt_threshold_deg', 30.)
@@ -139,6 +140,7 @@ class VisionTargets(Node):
             raise ValueError('place_mqtt_topic must differ from mqtt_topic')
         self.dry_run = self.get_parameter('dry_run').value
         self.interval = float(self.get_parameter('interval').value)
+        self.step_interval_s = float(self.get_parameter('step_interval_s').value)
         self.status_publish_rate_hz = float(self.get_parameter('status_publish_rate_hz').value)
         self.tool_tip_offset_z_m = float(self.get_parameter('tool_tip_offset_z_m').value)
         self.a2_workpiece_diameter_m = float(self.get_parameter('a2_workpiece_diameter_m').value)
@@ -218,6 +220,7 @@ class VisionTargets(Node):
             raise ValueError('Handover Y offsets must be positive and finite')
         if (not host or not 1 <= port <= 65535 or not topic or self.max_arm_pose_age_ns <= 0
                 or not math.isfinite(self.interval) or self.interval < 0
+                or not math.isfinite(self.step_interval_s) or self.step_interval_s < 0
                 or not math.isfinite(self.status_publish_rate_hz) or self.status_publish_rate_hz <= 0
                 or not -1. <= self.tool_tip_offset_z_m <= 1.):
             raise ValueError('Invalid MQTT, interval, status rate, tool offset, or arm feedback parameters')
@@ -2470,7 +2473,7 @@ class VisionTargets(Node):
                 self.place_step = None
                 self.state = 'next'
                 self.next_at = time.monotonic() + (
-                    self.interval if step[0] == 'approach' else .2)
+                    getattr(self, 'step_interval_s', .5) if step[0] == 'approach' else .2)
                 self.report('place_step_completed', step=step[0], arm=step[1])
             elif state in ('rejected', 'fault', 'stopped'):
                 self.last_task_id = task_id
@@ -2724,9 +2727,9 @@ class VisionTargets(Node):
                 if getattr(self, 'post_grasp_targets', None):
                     self.state = 'next'
                     self.next_at = time.monotonic() + (
-                        self.interval if step in ('right_pre', 'left_pre') else .2)
+                        getattr(self, 'step_interval_s', .5) if step in ('right_pre', 'left_pre') else .2)
                     if step in ('right_pre', 'left_pre'):
-                        self.report('handover_waiting', wait_s=self.interval)
+                        self.report('handover_waiting', wait_s=getattr(self, 'step_interval_s', .5))
                 else:
                     self.state = 'idle'
                     if step == 'transfer':
@@ -2915,7 +2918,7 @@ class VisionTargets(Node):
                 self.position1_solution = (yaw_deg, orientation)
                 self.yaw_candidates = None
                 self.state = 'next'
-                self.next_at = time.monotonic() + self.interval
+                self.next_at = time.monotonic() + getattr(self, 'step_interval_s', .5)
                 self.report('a2_low_crossing_completed', arm=side, tip_position=tip_position)
                 return
             if not restoring:
@@ -2933,7 +2936,11 @@ class VisionTargets(Node):
             self.state = 'next' if self.targets else 'idle'
             self.restore_mode = False
             self.joint_restore_steps = None
-            self.next_at = time.monotonic() + (self.interval if self.targets and not restoring else .2)
+            delay = .2
+            if self.targets and not restoring:
+                delay = (getattr(self, 'step_interval_s', .5)
+                         if getattr(self, 'grasp_flow', 'A1') == 'A2' else self.interval)
+            self.next_at = time.monotonic() + delay
             self.report('restore_completed' if restoring else 'step_completed',
                         remaining=len(self.targets), **record)
             if not restoring and getattr(self, 'pick_opening', None):

@@ -12,7 +12,9 @@ scene_vision_targets:
     # 左臂Y>=下限（包含边界），右臂Y<上限（不包含边界）；独立于中央方位角过滤。
     second_grasp_left_y_min_m: -0.05
     second_grasp_right_y_max_m: 0.05
-    # A1到position1完成后的等待；普通A2各点完成后的等待，秒。
+    # 放置悬停后下降前、普通 A2 运动点之间、交接预备位到位后的等待，秒。
+    step_interval_s: 0.5
+    # A1 到 position1 完成后的等待，秒。
     interval: 1.0
     # 范围内A1/A2分界，度：α<此值A1，α≥此值普通A2。
     grasp_tilt_threshold_deg: 25.0
