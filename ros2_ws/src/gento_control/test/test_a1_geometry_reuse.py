@@ -106,7 +106,7 @@ def test_outside_a1_ignores_elbow_but_checks_tip_in_ik_ranking_and_path(monkeypa
     q = [0.]*7
     p.pose_ptp = lambda *args: ({arm: [q, q]}, {})
     candidate = dict(yaw_deg=0., orientation=[0.,0.,0.,1.], matrix=1)
-    tip = [0., .29*sign, 0.]
+    tip = [0., .31*sign, 0.]
     center = [0., .4*sign, 0.]
     monkeypatch.setattr(elbow, 'center', lambda *args: center)
     monkeypatch.setattr(elbow, 'tool_tip', lambda *args: tip)

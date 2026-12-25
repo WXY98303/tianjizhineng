@@ -94,7 +94,9 @@ def geometry_points(joints, model, offset_m):
 def tip_limit_y(arm, position2_y_m, constraint=None):
     limit_y(arm, position2_y_m)  # Validate side and original MQTT coordinate.
     reference = constraint_reference(position2_y_m, constraint)
-    margin = .01 if constraint is None or constraint['mode'] == 'a1_tip_only' else .02
+    margin = .01 if constraint is None else .02
+    if constraint == {'mode': 'a1_tip_only'}:
+        margin = .03
     return reference + (margin if arm == 0 else -margin)
 
 

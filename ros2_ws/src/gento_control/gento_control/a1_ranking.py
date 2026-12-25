@@ -83,7 +83,7 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
             raise ValueError('A1 geometry samples do not match trajectory')
         arm=model['arm']
         elbow_bound = None if tip_only else limit_y(arm, position2_y_m)
-        tip_bound = tip_limit_y(arm, position2_y_m)
+        tip_bound = tip_limit_y(arm, position2_y_m, {'mode': 'a1_tip_only'} if tip_only else None)
     for index,q in enumerate(path):
         if index%32==0:checkpoint()
         for value,(lo,hi),span in zip(q,limits,spans):
