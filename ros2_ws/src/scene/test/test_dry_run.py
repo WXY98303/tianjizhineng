@@ -1726,6 +1726,10 @@ def test_place_two_front_workpieces_simulated_to_completion(monkeypatch):
     assert reports[-1][0] == 'place_completed'
     assert scene.workpiece_faces == {'left': None, 'right': None}
     assert scene.place_slot == 3
+    final = next(msg for topic, msg, *_ in sent if topic == 'dual_joints')
+    angle = 1.569993475338979
+    assert list(final.position) == [angle, angle, -angle, 0., 0., 0., 0.,
+                                    -angle, angle, angle, 0., 0., 0., 0.]
 
 
 def test_place_mqtt_accepts_only_new_messages_on_its_own_topic(monkeypatch):

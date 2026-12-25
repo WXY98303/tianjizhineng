@@ -40,6 +40,11 @@ from .geometry import (_parse_payload, flange_target_from_tip, joint5_restore_wa
 
 
 CARRY_PRESET = 'grasp_success_cat_move_Arms_posture'
+# Measured empty-arm return pose, radians, left J1..7 then right J1..7.
+PLACE_RETURN_JOINTS = (
+    1.569993475338979, 1.569993475338979, -1.569993475338979, 0., 0., 0., 0.,
+    -1.569993475338979, 1.569993475338979, 1.569993475338979, 0., 0., 0., 0.,
+)
 
 
 def grasp_home_lift_steps(node):
@@ -1798,7 +1803,7 @@ class VisionTargets(Node):
                 if source is None:
                     VisionTargets.update_car_position(self)
                     self.place_mode = 'final'
-                    self.place_actions = [('body_joints', 'body_home'), ('dual_home', 'home')]
+                    self.place_actions = [('body_joints', 'body_home'), ('dual_return', 'place_return')]
                 else:
                     receiving = 'right' if source == 'left' else 'left'
                     if faces[receiving] is not None:
@@ -1893,7 +1898,7 @@ class VisionTargets(Node):
                 xyz, q = self.arm_positions[detail, 'body_pose_ptp']
         elif kind == 'body_joints':
             publisher = self.body_joint_publisher
-        elif kind in ('dual_home', 'dual_pre', 'dual_carry'):
+        elif kind in ('dual_home', 'dual_pre', 'dual_carry', 'dual_return'):
             publisher = self.dual_joint_publisher
         elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5', 'turn_right_j5'):
             publisher = self.joint_publishers[detail]
@@ -1973,13 +1978,16 @@ class VisionTargets(Node):
             if kind == 'body_joints':
                 command.name = [f'body_joint_{i}' for i in range(1, 7)]
                 command.position = list(self.arm_positions['body_home', 'body_joints'])
-            elif kind in ('dual_home', 'dual_pre', 'dual_carry'):
+            elif kind in ('dual_home', 'dual_pre', 'dual_carry', 'dual_return'):
                 command.name = [f'{side}_joint_{i}' for side in ('left', 'right') for i in range(1, 8)]
-                preset = {'dual_pre': 'pre', 'dual_home': 'home', 'dual_carry': CARRY_PRESET}[kind]
-                if any((preset, side) not in self.arm_positions for side in ('left', 'right')):
-                    raise ValueError(f'Missing dual-arm preset {preset}')
-                command.position = [*self.arm_positions[preset, 'left'],
-                                    *self.arm_positions[preset, 'right']]
+                if kind == 'dual_return':
+                    command.position = list(PLACE_RETURN_JOINTS)
+                else:
+                    preset = {'dual_pre': 'pre', 'dual_home': 'home', 'dual_carry': CARRY_PRESET}[kind]
+                    if any((preset, side) not in self.arm_positions for side in ('left', 'right')):
+                        raise ValueError(f'Missing dual-arm preset {preset}')
+                    command.position = [*self.arm_positions[preset, 'left'],
+                                        *self.arm_positions[preset, 'right']]
             elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5', 'turn_right_j5'):
                 command.name = [f'{detail}_joint_{i}' for i in range(1, 8)]
                 command.position = list(self.alignment.joint_target(self, kind, detail))

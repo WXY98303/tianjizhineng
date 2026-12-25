@@ -239,7 +239,7 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 {"position1":{"x":0.5,"y":0.2,"z":0.6},"orientation":{"x":0,"y":1,"z":0,"w":0}}
 ```
 
-放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。 全部放完后躯干回 body_home、双臂回 home，发布 place_success。
+放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。 本轮放完后躯干回 body_home。未满 8 坑时双臂到 PLACE_RETURN_JOINTS，满 8 坑时双臂回 home。到位后发布 place_success。
 修改配置后重新启动 scene；也可用 `arm_positions_file:=/绝对路径/arm_positions_1216.json`
 指定另一份文件。通过 `/scene/arm_position`（`std_msgs/msg/Int8`）发送编号；
 双臂关节姿态作为同一个任务发送，左右臂使用同一轨迹时间线；躯干位姿直接发送到

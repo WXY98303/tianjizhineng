@@ -29,15 +29,30 @@ def test_place_arrival_starts_place_without_manual_request_once(monkeypatch):
     assert scene.state=='next'
 
 
-@pytest.mark.parametrize('active,slot,expected',[(True,3,True),(False,3,False),(True,9,False)])
-def test_place_final_home_completion_returns_to_s6_only_when_enabled(monkeypatch,active,slot,expected):
+@pytest.mark.parametrize('active,slot,expected',[(True,3,True),(False,3,False),(True,8,True),(True,9,False)])
+def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch,active,slot,expected):
     cls=import_scene_node(monkeypatch)
     start=Mock()
     monkeypatch.setattr(cls,'handle_start',start)
-    scene=SimpleNamespace(place_actions=[],place_mode='final',place_step=('dual_home','home'),
+    scene=SimpleNamespace(workpiece_faces={'left':None,'right':None}, place_step=None,
                           place_active=True,state='next',auto_cycle_active=active,
                           place_slot=slot,report=Mock())
-    cls.send_place_next(scene)
+    scene.arm_positions = {('body_home','body_joints'): [0.]*6,
+                           ('home','left'): [0.]*7, ('home','right'): [0.]*7}
+    scene.last_task_id = None
+    scene.get_clock = Mock()
+    scene.body_joint_publisher = Mock()
+    scene.dual_joint_publisher = Mock()
+    cls.plan_next_place(scene)
+    pose = ('dual_home','home') if slot > 8 else ('dual_return','place_return')
+    assert scene.place_actions == [('body_joints','body_home'), pose]
+    start.assert_not_called()
+    for step in ('body_joints', pose[0]):
+        assert scene.state == 'waiting' and scene.place_step[0] == step
+        start.assert_not_called()
+        cls.on_control_status(scene, SimpleNamespace(data=json.dumps(dict(state='completed', task_id=step))))
+        cls.send_place_next(scene)
+    scene.dual_joint_publisher.publish.assert_called_once()
     assert scene.state=='idle' and not scene.place_active
     if expected:
         assert start.call_args.args[1].data=='start'

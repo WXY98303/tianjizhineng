@@ -358,7 +358,7 @@ flowchart TD
         PLACE_RELEASE["本侧夹爪闭合到 0 mm，等待实际到位<br/>清除本侧 face 与附着记录<br/>此时另一侧记录仍保留"]
         PLACE_RETREAT["直线退回已保存的悬停法兰目标<br/>等待完成，再仅本侧手臂回 pre"]
         PLACE_NEXT["本件放置动作全部完成后<br/>place_slot 加 1，重新检查剩余工件<br/>同一进程持续计数，scene 重启从坑 1 开始"]
-        PLACE_FINAL["无剩余工件：躯干六轴到 body_home<br/>再双臂同步到 home；逐步等待完成"]
+        PLACE_FINAL["无剩余工件：躯干六轴到 body_home<br/>未满8坑双臂同步到返程姿态，满8坑双臂同步到home；逐步等待完成"]
         PLACE_DONE(["/scene/status：state=place_success<br/>工件记录已随释放清空<br/>循环开启且坑位未满：自动start回S6<br/>持件全no放完也返回S6拍照确认；空手全no才结束"])
         PLACE_DONE -- "循环开启且坑位未满" --> START_CMD
         PLACE_CMD --> PLACE_ENTRY
