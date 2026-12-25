@@ -149,3 +149,50 @@ def test_already_zero_axes_have_no_intermediate_commands():
     h = hardware()
     path = plan_home([0., 0., 0., 0., 0., 0.], h.read_body_rate_limits(), h)
     assert not path.stops and all(point == [0.]*6 for point in path)
+
+
+def test_placement_home_synchronized_stream(graph):
+    g = graph
+    origin = [.1, .5, -.7, -.2, .1, -.3]
+    with g.driver.sdk_lock:
+        g.robot.body_positions = origin[:]
+    commands = []
+    send = g.robot.runtime_set_joint_pos_cmd
+
+    def record(obj, point):
+        if obj == 3:
+            commands.append(point[:])
+        return send(obj, point)
+
+    g.robot.runtime_set_joint_pos_cmd = record
+    pub = g.client.create_publisher(JointState, '/gento_control/body/placement_home', 1)
+    until(lambda: pub.get_subscription_count() > 0)
+    msg = JointState(name=BODY_JOINT_NAMES, position=[0.]*6)
+    msg.header.stamp = g.client.get_clock().now().to_msg()
+    pub.publish(msg)
+    until(lambda: len(commands) > 1)
+    until(lambda: not g.control.busy, timeout=10.)
+    assert not g.driver.failed
+    assert commands[0] == origin and commands[-1] == [0.]*6
+    for point in commands:
+        assert point == pytest.approx([q * point[1] / origin[1] for q in origin])
+
+
+def test_placement_home_checks_limits_and_rejects_nonzero():
+    h = hardware()
+    state = dict(session_id='test', joints=[[0.]*7]*2, body=PHOTO2,
+                 controller={'body': {'set': dict(vel_ratio=5., acc_ratio=5.)}})
+    goal = ExecuteTrajectory.Goal(session_id='test', task_id='home', placement_home=True)
+    goal.start_state = JointState(name=JOINT_NAMES+BODY_JOINT_NAMES,
+                                  position=[0.]*14+list(map(math.radians, PHOTO2)))
+    goal.controller_ratios = [5., 5.]
+    goal.trajectories = [JointTrajectory(joint_names=BODY_JOINT_NAMES,
+                                         points=[JointTrajectoryPoint(positions=[0.]*6)])]
+    path = validate_goal(goal, state, h, 0)[0][3]
+    assert not path.stops and path[-1] == [0.]*6
+    h.body_limits[2] = [-40., 80.]
+    with pytest.raises(ValueError, match='joint3 exceeds limits'):
+        validate_goal(goal, state, h, 0)
+    goal.trajectories[0].points[0].positions[0] = .1
+    with pytest.raises(ValueError, match='single all-zero'):
+        validate_goal(goal, state, h, 0)

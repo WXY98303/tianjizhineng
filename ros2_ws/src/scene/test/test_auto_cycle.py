@@ -43,7 +43,7 @@ def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch
         scene.arm_positions['grasp_success_cat_move_Arms_posture', side] = [1.]*7
     scene.last_task_id = None
     scene.get_clock = Mock()
-    scene.body_joint_publisher = Mock()
+    scene.placement_home_publisher = Mock()
     scene.dual_joint_publisher = Mock()
     scene.car_navigation = FakeCarNavigation()
     cls.plan_next_place(scene)
@@ -190,3 +190,15 @@ def test_invalid_second_vision_limit(monkeypatch, value):
     from scene.node import read_second_vision_limit
     with pytest.raises(ValueError, match='second_vision_limit'):
         read_second_vision_limit({'second_vision_limit': value})
+
+
+@pytest.mark.parametrize('mode', ['align_first', 'align_remaining', 'handover', 'final'])
+def test_only_place_steps_use_synchronized_home(monkeypatch, mode):
+    cls = import_scene_node(monkeypatch)
+    scene = SimpleNamespace(place_mode=mode, place_actions=[('body_joints', 'body_home')],
+                            body_joint_publisher=Mock(), placement_home_publisher=Mock(),
+                            arm_positions={('body_home', 'body_joints'): [0.]*6},
+                            get_clock=Mock(), report=Mock())
+    cls.send_place_next(scene)
+    assert scene.body_joint_publisher.publish.call_count == int(mode == 'align_first')
+    assert scene.placement_home_publisher.publish.call_count == int(mode != 'align_first')

@@ -355,6 +355,8 @@ class VisionTargets(Node):
             PoseStamped, '/gento_control/body/target_pose_ptp', 1)
         self.body_joint_publisher = self.create_publisher(
             JointState, '/gento_control/body/target_joints', 1)
+        self.placement_home_publisher = self.create_publisher(
+            JointState, '/gento_control/body/placement_home', 1)
         self.gripper_publishers = {side: self.create_publisher(
             GripperCommand, f'/{side}_gripper/command', 1) for side in ('left', 'right')}
         for side in ('left', 'right'):
@@ -1965,7 +1967,9 @@ class VisionTargets(Node):
                 publisher = self.body_pose_ptp_publisher
                 xyz, q = self.arm_positions[detail, 'body_pose_ptp']
         elif kind == 'body_joints':
-            publisher = self.body_joint_publisher
+            # First-piece alignment also uses this dispatcher during grasp.
+            publisher = (self.body_joint_publisher if self.place_mode == 'align_first'
+                         else self.placement_home_publisher)
         elif kind in ('dual_home', 'dual_pre', 'dual_carry'):
             publisher = self.dual_joint_publisher
         elif kind in ('align_owner', 'align_helper', 'align_j5', 'turn_left_j5', 'turn_right_j5'):

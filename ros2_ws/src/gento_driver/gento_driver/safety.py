@@ -77,9 +77,13 @@ def validate_goal(goal, snapshot, hardware, now_ns, check_freshness=True, planni
         arm_limits[2]=hardware.read_head_rate_limits()
     # Expand only a single all-zero joint command. Keep ordinary endpoint
     # commands and externally supplied Cartesian paths on their existing paths.
-    if 3 in plans and len(plans[3]) == 1 and not any(plans[3][0]) and 3 not in goal.line_objects:
+    home = 3 in plans and len(plans[3]) == 1 and not any(plans[3][0]) and not goal.line_objects
+    placement = getattr(goal, 'placement_home', False)
+    if placement and not home:
+        raise ValueError('Placement home requires a single all-zero torso target')
+    if home:
         arm_limits[3] = hardware.read_body_rate_limits()
-        plans[3] = plan_home(snapshot['body'], arm_limits[3], hardware)
+        plans[3] = plan_home(snapshot['body'], arm_limits[3], hardware, placement=placement)
     if 3 in plans and len(plans[3])>1 and 3 not in arm_limits:
         arm_limits[3]=hardware.read_body_rate_limits()
     for index,obj in enumerate(objects):

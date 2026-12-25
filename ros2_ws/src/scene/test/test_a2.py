@@ -84,6 +84,7 @@ def make_scene(monkeypatch, side, second=False):
         joint_publishers={arm: publisher(arm + '_joints') for arm in ('left', 'right')},
         gripper_publishers={arm: publisher(arm + '_gripper') for arm in ('left', 'right')},
         body_pose_publisher=publisher('body_pose'), body_joint_publisher=publisher('body_joints'),
+        placement_home_publisher=publisher('body_joints'),
         dual_joint_publisher=publisher('dual_joints'),
         mqtt=SimpleNamespace(publish=lambda *args, **kwargs: (
             sent.append(('mqtt', args, kwargs)) or SimpleNamespace(rc=0))),

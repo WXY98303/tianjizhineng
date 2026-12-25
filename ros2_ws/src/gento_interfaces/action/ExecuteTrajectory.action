@@ -1,3 +1,5 @@
+# Only for a single zero six-axis torso target during placement.
+bool placement_home
 string session_id
 string task_id
 sensor_msgs/JointState start_state

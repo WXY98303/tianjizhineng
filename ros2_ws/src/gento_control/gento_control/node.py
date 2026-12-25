@@ -80,6 +80,8 @@ class Control(Node):
         self.subs.append(self.create_subscription(JointState,f'{prefix}/dual/target_joints',
             lambda msg:self.submit('dual_joints',-1,msg),1))
         self.subs.append(self.create_subscription(JointState,f'{prefix}/body/target_joints',lambda m:self.submit('body',3,m),1))
+        self.subs.append(self.create_subscription(JointState,f'{prefix}/body/placement_home',
+                                                  lambda m:self.submit('placement_home',3,m),1))
         self.subs.append(self.create_subscription(JointState,f'{prefix}/head/target_joints',lambda m:self.submit('head',2,m),1))
         self.subs.append(self.create_subscription(PoseStamped,f'{prefix}/body/target_pose',lambda m:self.submit('body_pose',3,m),1))
         self.subs.append(self.create_subscription(PoseStamped,f'{prefix}/body/target_pose_ptp',lambda m:self.submit('body_pose_ptp',3,m),1))
@@ -278,7 +280,7 @@ class Control(Node):
         handle=None
         submitted=False
         try:
-            body_task=kind in ('body','body_pose','body_pose_ptp','body_pose_preview')
+            body_task=kind in ('body','placement_home','body_pose','body_pose_ptp','body_pose_preview')
             snapshot_payload={'include_arm_limits':False, 'include_head_rates':kind=='head'} if body_task or kind=='head' else None
             snapshot=self.rpc('snapshot',snapshot_payload)
             if entry_retry == 0:
@@ -434,7 +436,9 @@ class Control(Node):
             else:
                 if msg.velocity or msg.effort: raise ValueError('Position targets only')
                 plans={3:[body_target(msg.name,msg.position)]}
-                info={}
+                if kind == 'placement_home' and any(plans[3][0]):
+                    raise ValueError('Placement home requires six zero joints')
+                info={'placement_home': True} if kind == 'placement_home' else {}
             elbow_info = planner.validate_elbow(plans)
             if elbow_info is not None:
                 info['elbow_constraint'] = elbow_info
@@ -444,6 +448,7 @@ class Control(Node):
                 return
             if not self.action.wait_for_server(timeout_sec=2.): raise RuntimeError('Driver execution action unavailable')
             goal=ExecuteTrajectory.Goal(session_id=self.session,task_id=self.task_id)
+            goal.placement_home = kind == 'placement_home'
             latest=self.rpc('snapshot',snapshot_payload)
             # Confirm the driver has seen this task's heartbeat before submitting an action.
             heartbeat_deadline=time.monotonic()+3.

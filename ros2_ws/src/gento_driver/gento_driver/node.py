@@ -533,7 +533,8 @@ class Bridge(Node):
                             raise ValueError(f'Body joint {i+1} moved during home planning')
                     self.check_playback_ratios(fresh)
                     self.active['home_stops'] = plans[3].stops
-                    self.get_logger().info(f"Body home staged: points={len(plans[3])}")
+                    mode = 'placement synchronized' if goal.placement_home else 'staged'
+                    self.get_logger().info(f"Body home {mode}: points={len(plans[3])}")
                     self.engine.check_cancel()
                 first_send = time.monotonic()
                 self.engine.h.check(self.engine.robot.runtime_set_joint_pos_cmd(3,plans[3][0]),'Body position command')

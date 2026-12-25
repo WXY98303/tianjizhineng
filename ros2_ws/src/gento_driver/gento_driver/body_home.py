@@ -32,12 +32,13 @@ def home_stages(origin):
     yield 'zero', [0.] * 6
 
 
-def plan_home(origin, rates, hardware):
+def plan_home(origin, rates, hardware, *, placement=False):
     """Validate the entire return before sending the first stage."""
     model = LunaBodyKinematics()
     path = HomePath()
     start = list(origin)
-    for stage, (name, target) in enumerate(home_stages(origin), 1):
+    stages = [('zero', [0.] * 6)] if placement else home_stages(origin)
+    for stage, (name, target) in enumerate(stages, 1):
         samples = _segment(start, target, rates, hardware, model)
         # Keep the shared boundary once. All segments start and end at rest.
         path.extend(samples[1:] if path else samples)
