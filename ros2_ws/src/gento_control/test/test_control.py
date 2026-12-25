@@ -248,3 +248,57 @@ def test_first_snapshot_retries_do_not_age_received_command(age_ns, accepted):
     assert len(events)==1
     assert events[0].startswith('Driver is feedback-only' if accepted else 'Stale/future')
     assert not node.busy
+
+
+@pytest.mark.parametrize('arm', [0, 1])
+def test_ik_jump_restarts_entire_line_and_checks_rates(arm):
+    source = snapshot()
+    caps = source['controller_limits'][str(arm)]
+    caps.update(speed=[75.]*7, acceleration=[500.]*7)
+    calls, events = [], []
+
+    def rpc(operation, payload):
+        assert operation == 'ik'
+        calls.append(payload['starts'][arm][2])
+        q = [[0.]*7, [0.]*7]
+        q[arm][2] = 60 * payload['matrices'][arm][0][3]
+        return q
+
+    p = Planner(source, rpc, threading.Event())
+    p.on_retime = events.append
+    goal = [row[:] for row in source['matrices'][arm]]
+    goal[0][3] = 1.
+    plans, _, info = p.cartesian(arm, goal, max_attempts=2)
+    event, = events
+    assert event['constraint'] == 'ik_jump' and event['joint'] == 3
+    assert event['unit'] == 'deg' and event['magnitude'] > event['limit']
+    assert calls[event['point_index']] == 0.
+    path = plans[arm]
+    assert len(path) > 51 and path[0][2] == 0. and path[-1][2] == 60.
+    assert max(abs(a[2]-b[2]) for a,b in zip(path, path[1:])) <= event['limit']
+    assert info['peaks']['joint_speed']['magnitude'] <= 75.
+    assert info['peaks']['joint_acceleration']['magnitude'] <= 500.
+
+
+def test_persistent_ik_jump_never_returns_a_plan():
+    source = snapshot()
+    source['controller_limits']['0']['speed'] = [25.]*7
+    events = []
+    p = Planner(source, lambda *_: [[0.]*6+[2.1], [0.]*7], threading.Event())
+    p.on_retime = events.append
+    goal = [row[:] for row in source['matrices'][0]]
+    goal[0][3] = 1.
+    with pytest.raises(ValueError, match='arm0 Cartesian IK jump at point 1.*joint7'):
+        p.cartesian(0, goal, max_attempts=2)
+    assert [e['will_retry'] for e in events] == [True, False]
+
+
+def test_jump_retry_obeys_capacity_and_never_relaxes_limits():
+    from gento_control.cartesian import CartesianPlanLimit
+    source = snapshot()
+    p = Planner(source, lambda *_: [[3.]+[0.]*6, [0.]*7], threading.Event())
+    goal = [row[:] for row in source['matrices'][0]]
+    goal[0][3] = 1.
+    p.robot.max_point = 51
+    with pytest.raises(CartesianPlanLimit, match='retime_count=1'):
+        p.cartesian(0, goal)

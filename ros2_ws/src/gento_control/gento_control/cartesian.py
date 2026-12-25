@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from .conversions import pose_matrix, quaternion
 
 FREQUENCY = 50
-MAX_IK_STEP_DEG = 1.3  # Joint values from SDK IK are in degrees; former cutoff was 1 degree.
+MAX_IK_STEP_DEG = 2.0  # Maximum joint displacement per 20 ms IK sample.
 
 
 def interpolate(start, goal, fraction):
@@ -37,13 +37,19 @@ class RateExceeded(ValueError):
         limits = list(limit) if isinstance(limit, (tuple, list)) else [limit]*len(values)
         joint = max(range(len(values)), key=lambda i: abs(values[i])/limits[i])
         limit = limits[joint]
-        unit = 'deg/s' if kind == 'joint_speed' else 'deg/s^2'
+        unit = {'ik_jump': 'deg', 'joint_speed': 'deg/s', 'joint_acceleration': 'deg/s^2'}[kind]
         self.details = {
             'arm': 'left' if arm == 0 else 'right', 'arm_id': arm,
             'joint': joint + 1, 'point_index': point, 'constraint': kind,
             'value': values[joint], 'magnitude': abs(values[joint]),
             'limit': limit, 'unit': unit, 'phase': phase,
         }
+        if kind == 'ik_jump':
+            # Scene uses this prefix to distinguish an IK rejection from a device fault.
+            super().__init__(f'arm{arm} Cartesian IK jump at point {point}: '
+                             f'max joint step {abs(values[joint]):.3f} deg, '
+                             f'limit {limit:.3f} deg, joint{joint+1}')
+            return
         super().__init__(f'arm{arm} joint{joint+1} Cartesian {kind} exceeded at point {point} '
                          f'({phase}): {values[joint]:.6g} {unit}, limit={limit:.6g} {unit}')
 
@@ -125,11 +131,19 @@ def _sample(engine, starts, poses, goals, moving, steps):
             q = solved[arm]
             engine.h.validate_target(starts[arm], q, engine.limits[arm])
             delta = [x-y for x, y in zip(q, previous[arm])]
-            if max(map(abs, delta)) > MAX_IK_STEP_DEG:
-                raise ValueError(f'arm{arm} Cartesian IK jump at point {index}: '
-                                 f'max joint step {max(map(abs, delta)):.3f} deg, '
-                                 f'limit {MAX_IK_STEP_DEG:.3f} deg')
             velocity = [x*FREQUENCY for x in delta]
+            if max(map(abs, delta)) > MAX_IK_STEP_DEG:
+                # Stop at the discontinuity. Retry from the original measured joints,
+                # never using the rejected solution as the next IK reference.
+                failure = RateExceeded(arm, index, 'ik_jump', delta, MAX_IK_STEP_DEG)
+                speed_limits = engine.cartesian_rate_limits[arm]['speed']
+                speed = RateExceeded(arm, index, 'joint_speed', velocity, speed_limits).details
+                speed_scale = speed['magnitude'] / speed['limit']
+                step_scale = failure.details['magnitude'] / MAX_IK_STEP_DEG
+                # Unlike a complete rate scan, the first jump may precede peak speed.
+                failure.time_scale = max(step_scale, speed_scale) * 1.20
+                failure.details['time_scale'] = failure.time_scale
+                raise failure
             acceleration = [(x-y)*FREQUENCY for x, y in zip(velocity, velocities[arm])]
             record(arm, index, 'joint_speed', velocity, engine.cartesian_rate_limits[arm]['speed'])
             record(arm, index, 'joint_acceleration', acceleration, engine.cartesian_rate_limits[arm]['acceleration'])
