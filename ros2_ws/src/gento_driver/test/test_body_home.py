@@ -43,11 +43,11 @@ def test_staged_return_runs_through_driver_checks(origin):
     path = plans[3]
     assert not lines and len(path) > 50 and path[0] == origin and path[-1] == [0.]*6
     model = LunaBodyKinematics()
-    assert [stop[0] for stop in path.stops.values()] == ['J4', 'J3', 'J4', 'J3']
+    assert [stop[0] for stop in path.stops.values()] == ['J4', 'J3']
     start = 0
     expected = origin.copy()
-    for end, joint, fraction in zip(path.stops, (3, 2, 3, 2), (2/3, 2/3, 1/3, 1/3)):
-        expected[joint] = origin[joint] * fraction
+    for end, joint in zip(path.stops, (3, 2)):
+        expected[joint] = origin[joint] / 2
         assert path[end-1] == pytest.approx(expected)
         for q in path[start:end]:
             assert all(q[k] == expected[k] for k in range(6) if k != joint)
@@ -56,9 +56,9 @@ def test_staged_return_runs_through_driver_checks(origin):
         assert point == pytest.approx([v * point[1] / origin[1] for v in expected])
     if origin == FIELD_START:
         stages = [model.forward_with_arm_bases(path[end-1]) for end in path.stops]
-        assert stages[1][0][0][3] == pytest.approx(-33.7723, abs=.001)
-        assert stages[3][0][0][3] == pytest.approx(-124.2397, abs=.001)
-        assert stages[3][1][0][0][3] == pytest.approx(-90.1886, abs=.001)
+        assert stages[0][0][0][3] == pytest.approx(50.0201, abs=.001)
+        assert stages[1][0][0][3] == pytest.approx(-78.6847, abs=.001)
+        assert stages[1][1][0][0][3] == pytest.approx(41.5511, abs=.001)
     h.body_limits[2] = [-40., 80.]
     with pytest.raises(ValueError, match='joint3 exceeds limits'):
         validate_goal(goal, state, h, 0)
@@ -113,12 +113,12 @@ def test_home_stream_crosses_endpoint_x_and_settles(graph, sign):
     until(lambda: len(commands) >= 51)
     time.sleep(.25)
     assert len(commands) == 51
-    assert commands[-1][3] == pytest.approx(origin[3] * 2/3)
+    assert commands[-1][3] == pytest.approx(origin[3] / 2)
     until(lambda: not g.control.busy, timeout=15.)
     assert commands[0] == origin
-    assert not g.driver.failed and len(commands) >= 251
+    assert not g.driver.failed and len(commands) >= 151
     first_j2 = next(k for k, q in enumerate(commands) if q[1] != origin[1])
-    assert commands[first_j2-1][2:4] == pytest.approx([origin[2]/3, origin[3]/3])
+    assert commands[first_j2-1][2:4] == pytest.approx([origin[2]/2, origin[3]/2])
     assert commands[-1] == [0.]*6
     model = LunaBodyKinematics()
     x = [model.forward(q)[0][3] for q in commands]

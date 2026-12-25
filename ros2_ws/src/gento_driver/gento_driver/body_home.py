@@ -23,12 +23,11 @@ class HomePath(list):
 
 def home_stages(origin):
     point = list(origin)
-    for remaining in (2/3, 1/3):
-        for joint in (3, 2):
-            if origin[joint] == 0.:
-                continue
-            point[joint] = origin[joint] * remaining
-            yield f'J{joint+1}', point.copy()
+    for joint in (3, 2):
+        if origin[joint] == 0.:
+            continue
+        point[joint] = origin[joint] / 2
+        yield f'J{joint+1}', point.copy()
     yield 'zero', [0.] * 6
 
 
