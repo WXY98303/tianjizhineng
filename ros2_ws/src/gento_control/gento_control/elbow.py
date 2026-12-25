@@ -50,7 +50,7 @@ def limit_y(arm, position2_y_m):
 
 
 def constraint_reference(position2_y_m, constraint):
-    if constraint is None:
+    if constraint is None or constraint == {'mode': 'a1_tip_only'}:
         return position2_y_m
     if not isinstance(constraint, dict) or set(constraint) != {'mode', 'high_side_y_m'} or constraint['mode'] not in ('a3_high_side', 'a3_pick_tip_only'):
         raise ValueError('Invalid Y constraint profile')
@@ -61,7 +61,7 @@ def constraint_reference(position2_y_m, constraint):
 
 def allowed(joints, model, arm, position2_y_m, constraint=None):
     bound = limit_y(arm, constraint_reference(position2_y_m, constraint))
-    if constraint and constraint['mode'] == 'a3_pick_tip_only':
+    if constraint and constraint['mode'] in ('a1_tip_only', 'a3_pick_tip_only'):
         return True
     y = center(joints, model)[1]
     if constraint is not None:
@@ -94,7 +94,7 @@ def geometry_points(joints, model, offset_m):
 def tip_limit_y(arm, position2_y_m, constraint=None):
     limit_y(arm, position2_y_m)  # Validate side and original MQTT coordinate.
     reference = constraint_reference(position2_y_m, constraint)
-    margin = .02 if constraint is not None else .01  # A1: 1cm tolerance; A2/A3: existing high-side clearance.
+    margin = .01 if constraint is None or constraint['mode'] == 'a1_tip_only' else .02
     return reference + (margin if arm == 0 else -margin)
 
 
@@ -107,7 +107,7 @@ def tip_allowed(joints, model, arm, position2_y_m, offset_m, constraint=None):
 def check_path(path, model, arm, position2_y_m, tool_tip_offset_z_m, constraint=None,
                samples=None, checkpoint=lambda: None):
     bound = limit_y(arm, constraint_reference(position2_y_m, constraint))
-    if constraint and constraint['mode'] == 'a3_pick_tip_only':
+    if constraint and constraint['mode'] in ('a1_tip_only', 'a3_pick_tip_only'):
         bound = None
     tip_bound = tip_limit_y(arm, position2_y_m, constraint)
     validate_tool_offset(tool_tip_offset_z_m)

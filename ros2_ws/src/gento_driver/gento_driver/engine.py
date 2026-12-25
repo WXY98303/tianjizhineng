@@ -360,7 +360,7 @@ class Engine:
                 'vel_ratio': ratios[0], 'acc_ratio': ratios[1], 'headroom': .9,
                 'rated_speed_deg_s': list(rated[0]), 'rated_acc_deg_s2': list(rated[1]),
                 'speed': [min(self.c.cartesian_joint_speed, v*planning_speed/100*.9) for v in rated[0]],
-                'acceleration': [min(self.c.cartesian_joint_acc, a*planning_acc/100*.9) for a in rated[1]],
+                'acceleration': [a*planning_acc/100*.9 for a in rated[1]],
             }
         self.cartesian_rate_limits = result
         return result

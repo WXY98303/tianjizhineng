@@ -22,6 +22,7 @@ def test_ranked_approach_feedback_locks_selected_pose_for_descent(monkeypatch,si
     VisionTargets.send_next(scene)
     data=json.loads(sent[-1][1].data)
     assert data['constrained'] is constrained and len(data['candidates'])==24
+    assert data.get('y_constraint') == ({'mode': 'a1_tip_only'} if constrained else None)
     assert data['position']==[.6,.1,.5] and data['orientation']==list(q)
     assert data['a1_position2_tip']==[.6,.1,.6]
     chosen=next(c for c in data['candidates'] if c['yaw_deg']==30.)
@@ -36,7 +37,9 @@ def test_ranked_approach_feedback_locks_selected_pose_for_descent(monkeypatch,si
         publish=lambda m:sent.append(('constrained',m)))}
     scene.yaw_candidates=None
     VisionTargets.send_next(scene)
-    if constrained:actual=json.loads(sent[-1][1].data)['orientation']
+    if constrained:
+        assert json.loads(sent[-1][1].data)['y_constraint'] == {'mode': 'a1_tip_only'}
+        actual=json.loads(sent[-1][1].data)['orientation']
     else:actual=[getattr(sent[-1][1].pose.orientation,a) for a in 'xyzw']
     assert actual==pytest.approx(chosen['orientation'])
 

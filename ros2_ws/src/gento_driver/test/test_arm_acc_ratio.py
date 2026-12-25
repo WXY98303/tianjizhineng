@@ -19,12 +19,12 @@ def limits(configured, active):
 
 
 @pytest.mark.parametrize('arm',[0,1])
-def test_nine_percent_accepts_logged_peak_without_removing_absolute_cap(arm):
+def test_nine_percent_uses_each_joint_rating_without_fixed_cap(arm):
     old=limits(6.,6.)[arm];new=limits(9.,9.)[arm]
     assert old['acceleration'][1]==pytest.approx(24.3)
-    assert new['acceleration'][1]==pytest.approx(30.)
+    assert new['acceleration'][1]==pytest.approx(36.45)
     assert old['acceleration'][1] < 26.7851 < new['acceleration'][1]
-    assert new['acceleration'][2:]==[30.]*5
+    assert new['acceleration'][2:]==pytest.approx([72.9]*5)
     assert new['headroom']==.9
     assert new['speed']==old['speed']
 

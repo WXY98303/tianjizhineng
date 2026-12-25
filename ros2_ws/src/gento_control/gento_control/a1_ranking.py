@@ -71,7 +71,7 @@ def validate_candidates(pose, candidates):
             raise ValueError('A1 candidate quaternion does not match its yaw')
 
 
-def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=None, checkpoint=lambda:None, geometry_samples=None):
+def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=None, checkpoint=lambda:None, geometry_samples=None, tip_only=False):
     if not path:
         raise ValueError('Empty A1 candidate trajectory')
     spans=[hi-lo for lo,hi in limits]
@@ -82,7 +82,8 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
         if geometry_samples is not None and len(geometry_samples) != len(path):
             raise ValueError('A1 geometry samples do not match trajectory')
         arm=model['arm']
-        elbow_bound=limit_y(arm,position2_y_m);tip_bound=tip_limit_y(arm,position2_y_m)
+        elbow_bound = None if tip_only else limit_y(arm, position2_y_m)
+        tip_bound = tip_limit_y(arm, position2_y_m)
     for index,q in enumerate(path):
         if index%32==0:checkpoint()
         for value,(lo,hi),span in zip(q,limits,spans):
@@ -95,13 +96,15 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
             elbow_point, tip_point = (geometry_samples[index] if geometry_samples is not None
                                       else geometry_points(q,model,offset_m))
             ey,ty=elbow_point[1],tip_point[1]
-            margins=((elbow_bound-ey,tip_bound-ty) if arm==0 else (ey-elbow_bound,ty-tip_bound))
+            margins = [tip_bound-ty if arm == 0 else ty-tip_bound]
+            if not tip_only:
+                margins.append(elbow_bound-ey if arm == 0 else ey-elbow_bound)
             for margin in margins:
                 if margin < -1e-9:raise ValueError('A1 candidate violates elbow/tool-tip boundary')
                 min_clearance=margin if min_clearance is None else min(min_clearance,margin)
                 clearance_cost+=.05/(.05+max(0.,margin))
     limit_cost/=len(path)*7.
-    clearance_cost=clearance_cost/(len(path)*2.) if model is not None else 0.
+    clearance_cost=clearance_cost/(len(path)*(1 if tip_only else 2)) if model is not None else 0.
     return {'score':movement+.5*limit_cost+.5*clearance_cost,
             'joint_motion':movement,'joint_limit_penalty':limit_cost,
             'boundary_penalty':clearance_cost,'min_joint_margin_fraction':min_limit,
@@ -136,7 +139,8 @@ def rank_candidates(planner, arm, candidates, max_seconds=5.):
             model=dict(planner.elbow_model,arm=arm) if planner.elbow_model is not None else None
             metrics=score_path(plans[arm],planner.snapshot['joints'][arm],planner.limits[arm],
                                model,planner.elbow_position2_y_m,planner.tool_tip_offset_z_m,planner.check_cancel,
-                               geometry_samples=geometry_samples if model is not None else None)
+                               geometry_samples=geometry_samples if model is not None else None,
+                               tip_only=getattr(planner, 'y_constraint', None) == {'mode': 'a1_tip_only'})
             if 'position2_matrix' in candidate:
                 segments = preflight_grasp(planner, arm, plans, candidate['position2_matrix'])
                 metrics = {**metrics, 'preflight_segments': segments}

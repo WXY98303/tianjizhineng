@@ -3295,7 +3295,7 @@ class VisionTargets(Node):
                             tilt_threshold_deg=outside_tilt_threshold,
                             heading_deg=math.degrees(math.atan2(ny, nx)) % 360.,
                             position2_y_m=self.elbow_position2_y_m,
-                            elbow_y_limit_m=self.elbow_position2_y_m + (-.03 if parsed[0][0][1] > 0 else .03))
+                            y_constraint='a1_tip_only')
             self.pick_opening = None
             self.a2_pick_alternatives = None
             self.a2_low_crossing = False
@@ -3742,6 +3742,8 @@ class VisionTargets(Node):
             'position2_y_m': y, 'tool_tip_offset_z_m': self.tool_tip_offset_z_m}
         if getattr(self, 'a3_grasp', False):
             data['y_constraint'] = self.a2_y_constraint
+        elif getattr(self, 'outside_elbow_grasp', False):
+            data['y_constraint'] = {'mode': 'a1_tip_only'}
         message.data = json.dumps(data, allow_nan=False)
         return message
 
@@ -3912,6 +3914,7 @@ class VisionTargets(Node):
                 data['a1_position2_tip'] = list(self.targets[1][3])
             if data['constrained']:
                 data['position2_y_m'] = self.elbow_position2_y_m
+                data['y_constraint'] = {'mode': 'a1_tip_only'}
             message = String()
             message.data = json.dumps(data, allow_nan=False)
             self.a1_ranking_pending = True

@@ -89,3 +89,35 @@ def test_ranking_stops_at_three_and_final_path_is_revalidated(monkeypatch):
     monkeypatch.setattr(elbow,'geometry_points',lambda *args:([0.,2.,0.],[0.,0.,0.]))
     with pytest.raises(ValueError,match='elbow Y constraint'):
         p.validate_elbow(plans)
+
+
+@pytest.mark.parametrize('arm,sign', [(0, 1), (1, -1)])
+def test_outside_a1_ignores_elbow_but_checks_tip_in_ik_ranking_and_path(monkeypatch, arm, sign):
+    profile = {'mode': 'a1_tip_only'}
+    p = Planner.__new__(Planner)
+    p.cancel = threading.Event()
+    p.elbow_model = model()
+    p.elbow_arm = arm
+    p.elbow_position2_y_m = .28*sign
+    p.tool_tip_offset_z_m = .2
+    p.y_constraint = profile
+    p.snapshot = {'joints': [[0.]*7]*2}
+    p.limits = [[(-180.,180.)]*7]*2
+    q = [0.]*7
+    p.pose_ptp = lambda *args: ({arm: [q, q]}, {})
+    candidate = dict(yaw_deg=0., orientation=[0.,0.,0.,1.], matrix=1)
+    tip = [0., .29*sign, 0.]
+    center = [0., .4*sign, 0.]
+    monkeypatch.setattr(elbow, 'center', lambda *args: center)
+    monkeypatch.setattr(elbow, 'tool_tip', lambda *args: tip)
+    monkeypatch.setattr(elbow, 'geometry_points', lambda *args: (center, tip))
+    assert not elbow.allowed(q, model(), arm, .28*sign)
+    assert elbow.allowed(q, model(), arm, .28*sign, profile)
+    assert elbow.tip_allowed(q, model(), arm, .28*sign, .2, profile)
+    plans, _, info = rank_candidates(p, arm, [candidate])
+    assert info['a1_choice']['boundary_penalty'] == pytest.approx(1.)
+    assert p.validate_elbow(plans)['limit_y_m'] is None
+    tip[1] += .001*sign
+    assert not elbow.tip_allowed(q, model(), arm, .28*sign, .2, profile)
+    with pytest.raises(ValueError, match='tool-tip Y constraint'):
+        p.validate_elbow(plans)

@@ -68,7 +68,7 @@ def generate_launch_description():
         'cartesian_angular_speed': ('0.25', float),
         # 手臂直线 IK 关节速度配置上限，单位度/s；实际还受各关节 VelMax × 控制器比例 × 90% 约束。
         'cartesian_joint_speed': ('25.0', float),
-        # 手臂直线 IK 关节加速度配置上限，单位度/s²；实际还受各关节 AccMax × 控制器比例 × 90% 约束。
+        # 仅头部使用此固定加速度上限（度/s²）。手臂按各轴 AccMax × 较低加速度比例 × 90% 限制。
         'cartesian_joint_acc': ('30.0', float),
         # 躯干 BD_J6 直线逆解独立限速；实际速度还受六轴额定值、body_speed/body_acc 与轨迹重定时约束。
         'body_cartesian_speed': ('0.08', float),  # m/s
