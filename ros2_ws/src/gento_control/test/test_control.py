@@ -24,9 +24,9 @@ def test_control_owns_cartesian_interpolation_and_sequential_ik():
     planner=Planner(source,rpc,threading.Event())
     goal=[row[:] for row in source['matrices'][0]];goal[0][3]=1.
     plans,_,info=planner.cartesian(0,goal)
-    assert list(plans)==[0] and len(plans[0])==51
+    assert list(plans)==[0] and len(plans[0])==101
     assert references==[q[0] for q in plans[0][:-1]]
-    assert plans[0][-1][0]==1. and info['planned_duration_s']==1.
+    assert plans[0][-1][0]==1. and info['planned_duration_s']==2.
 
 
 def test_planner_cancel_and_joint_limit_rejection():
@@ -130,7 +130,7 @@ def test_cartesian_ik_rejection_contains_sample_and_target_position():
     def reject(*args):raise ValueError('arm0 IK failed: -1011; joint2 exceeds limit')
     planner=Planner(snapshot(),reject,threading.Event())
     goal=[row[:] for row in snapshot()['matrices'][0]];goal[0][3]=1.
-    with pytest.raises(ValueError,match=r'Cartesian IK point 1/50.*TCP_m=.*arm0 IK failed: -1011'):
+    with pytest.raises(ValueError,match=r'Cartesian IK point 1/100.*TCP_m=.*arm0 IK failed: -1011'):
         planner.cartesian(0,goal)
 
 
@@ -251,54 +251,69 @@ def test_first_snapshot_retries_do_not_age_received_command(age_ns, accepted):
 
 
 @pytest.mark.parametrize('arm', [0, 1])
-def test_ik_jump_restarts_entire_line_and_checks_rates(arm):
+@pytest.mark.parametrize('bad_fk', [False, True])
+def test_fixed_grid_retimes_without_more_ik(arm, bad_fk):
     source = snapshot()
-    caps = source['controller_limits'][str(arm)]
-    caps.update(speed=[75.]*7, acceleration=[500.]*7)
-    calls, events = [], []
+    calls, events, checks = [], [], []
 
     def rpc(operation, payload):
+        if operation == 'fk':
+            checks.append(payload['joints'][arm][2])
+            matrices = [[row[:] for row in m] for m in source['matrices']]
+            matrices[arm][0][3] = checks[-1]/7 + (1. if bad_fk else 0.)
+            return matrices
         assert operation == 'ik'
         calls.append(payload['starts'][arm][2])
         q = [[0.]*7, [0.]*7]
-        q[arm][2] = 60 * payload['matrices'][arm][0][3]
+        q[arm][2] = 7 * payload['matrices'][arm][0][3]
         return q
 
     p = Planner(source, rpc, threading.Event())
     p.on_retime = events.append
     goal = [row[:] for row in source['matrices'][arm]]
     goal[0][3] = 1.
-    plans, _, info = p.cartesian(arm, goal, max_attempts=2)
-    event, = events
-    assert event['constraint'] == 'ik_jump' and event['joint'] == 3
-    assert event['unit'] == 'deg' and event['magnitude'] > event['limit']
-    assert calls[event['point_index']] == 0.
-    path = plans[arm]
-    assert len(path) > 51 and path[0][2] == 0. and path[-1][2] == 60.
-    assert max(abs(a[2]-b[2]) for a,b in zip(path, path[1:])) <= event['limit']
-    assert info['peaks']['joint_speed']['magnitude'] <= 75.
-    assert info['peaks']['joint_acceleration']['magnitude'] <= 500.
+    if bad_fk:
+        with pytest.raises(ValueError, match='interpolation residual'):
+            p.cartesian(arm, goal)
+    else:
+        plans, _, info = p.cartesian(arm, goal)
+        path = plans[arm]
+        assert len(path) > 101 and path[0][2] == 0. and path[-1][2] == 7.
+        assert info['peaks']['joint_speed']['magnitude'] <= 5.
+        assert info['peaks']['joint_acceleration']['magnitude'] <= 10.
+        assert info['ik_intervals'] == 100 and info['target_hz'] == 50
+    assert len(calls) == 100 and checks and events
 
 
-def test_persistent_ik_jump_never_returns_a_plan():
+def test_fixed_grid_jump_cannot_be_hidden_by_interpolation():
+    from gento_control.cartesian import MAX_IK_STEP_DEG
     source = snapshot()
-    source['controller_limits']['0']['speed'] = [25.]*7
+    p = Planner(source, lambda *_: [[0.]*6+[MAX_IK_STEP_DEG + .1], [0.]*7], threading.Event())
     events = []
-    p = Planner(source, lambda *_: [[0.]*6+[2.1], [0.]*7], threading.Event())
     p.on_retime = events.append
     goal = [row[:] for row in source['matrices'][0]]
     goal[0][3] = 1.
     with pytest.raises(ValueError, match='arm0 Cartesian IK jump at point 1.*joint7'):
-        p.cartesian(0, goal, max_attempts=2)
-    assert [e['will_retry'] for e in events] == [True, False]
-
-
-def test_jump_retry_obeys_capacity_and_never_relaxes_limits():
-    from gento_control.cartesian import CartesianPlanLimit
-    source = snapshot()
-    p = Planner(source, lambda *_: [[3.]+[0.]*6, [0.]*7], threading.Event())
-    goal = [row[:] for row in source['matrices'][0]]
-    goal[0][3] = 1.
-    p.robot.max_point = 51
-    with pytest.raises(CartesianPlanLimit, match='retime_count=1'):
         p.cartesian(0, goal)
+    assert not events
+
+
+def test_long_line_uses_fixed_ik_grid_and_more_playback_points():
+    source = snapshot()
+    calls = []
+    def rpc(operation, payload):
+        if operation == 'fk':
+            matrices = [[row[:] for row in m] for m in source['matrices']]
+            matrices[0][0][3] = payload['joints'][0][0]*20.
+            return matrices
+        calls.append(operation)
+        return [[payload['matrices'][0][0][3]/20.]+[0.]*6, [0.]*7]
+
+    p = Planner(source, rpc, threading.Event())
+    goal = [row[:] for row in source['matrices'][0]]
+    goal[0][3] = 20.
+    plans, _, info = p.cartesian(0, goal)
+    assert calls == ['ik']*100
+    assert len(plans[0]) == 189 and info['planned_duration_s'] == 3.76
+    assert info['retime_count'] == 0
+    assert plans[0][-1] == [1.] + [0.]*6

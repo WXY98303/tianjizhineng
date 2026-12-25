@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from .conversions import pose_matrix, quaternion
 
 FREQUENCY = 50
-MAX_IK_STEP_DEG = 2.0  # Maximum joint displacement per 20 ms IK sample.
+IK_INTERVALS = 100
+MAX_IK_STEP_DEG = 2.0  # Checked on both the IK grid and the 50 Hz playback path.
 
 
 def interpolate(start, goal, fraction):
@@ -56,7 +57,7 @@ class RateExceeded(ValueError):
 
 def prepare_cartesian(engine, starts, poses, goals, *, max_attempts=6):
     c = engine.c
-    duration = 1.
+    duration = IK_INTERVALS / FREQUENCY
     moving = []
     for arm, (start, goal) in enumerate(zip(poses, goals)):
         distance = math.sqrt(sum((start[i][3]-goal[i][3])**2 for i in range(3))) * c.sdk_length_to_m
@@ -72,6 +73,7 @@ def prepare_cartesian(engine, starts, poses, goals, *, max_attempts=6):
         return [list(q) for q in starts], {}, {'planned_duration_s': 0., 'retime_count': 0, 'target_hz': FREQUENCY}
     controller_limits = engine.read_cartesian_rate_limits(moving)
     retime_events = []
+    knots = None
     for attempt in range(max_attempts):
         engine.check_cancel()
         steps = math.ceil(duration*FREQUENCY)
@@ -83,10 +85,14 @@ def prepare_cartesian(engine, starts, poses, goals, *, max_attempts=6):
                 f'points={points}, max_points={engine.robot.max_point}, '
                 f'planned_s={steps/FREQUENCY:.3f}, required_with_margin_s={required:.3f}, '
                 f'timeout_s={c.timeout}, retime_count={attempt}')
+        if knots is None:
+            knots = _solve_grid(engine, starts, poses, goals, moving)
         try:
-            targets, plans, peaks = _sample(engine, starts, poses, goals, moving, steps)
+            targets, plans, peaks = _sample(engine, knots, moving, steps)
+            if steps != IK_INTERVALS:
+                _verify_interpolation(engine, starts, poses, goals, moving, plans, steps)
             return targets, plans, {'planned_duration_s': steps/FREQUENCY,
-                                    'retime_count': attempt, 'target_hz': FREQUENCY,
+                                    'retime_count': attempt, 'target_hz': FREQUENCY, 'ik_intervals': IK_INTERVALS,
                                     'retime_events': retime_events, 'peaks': peaks,
                                     'controller_limits': controller_limits}
         except RateExceeded as exc:
@@ -103,20 +109,12 @@ def prepare_cartesian(engine, starts, poses, goals, *, max_attempts=6):
             duration = event['next_duration_s']
 
 
-def _sample(engine, starts, poses, goals, moving, steps):
+def _solve_grid(engine, starts, poses, goals, moving):
+    """Solve once per line, using only accepted IK knots as references."""
     c = engine.c
-    peak_rates = {}
-
-    def record(arm, point, kind, values, limit, phase='path'):
-        candidate = RateExceeded(arm, point, kind, values, limit, phase)
-        ratio = candidate.details['magnitude']/candidate.details['limit']
-        if (kind not in peak_rates or
-                ratio > peak_rates[kind].details['magnitude']/peak_rates[kind].details['limit']):
-            peak_rates[kind] = candidate
-
-    paths = [[list(q)] for q in starts]
+    steps = IK_INTERVALS
     previous = [list(q) for q in starts]
-    velocities = [[0.]*7 for _ in starts]
+    knots = [previous]
     for index in range(1, steps+1):
         engine.check_cancel()
         t = index/steps
@@ -131,19 +129,63 @@ def _sample(engine, starts, poses, goals, moving, steps):
             q = solved[arm]
             engine.h.validate_target(starts[arm], q, engine.limits[arm])
             delta = [x-y for x, y in zip(q, previous[arm])]
-            velocity = [x*FREQUENCY for x in delta]
             if max(map(abs, delta)) > MAX_IK_STEP_DEG:
-                # Stop at the discontinuity. Retry from the original measured joints,
-                # never using the rejected solution as the next IK reference.
-                failure = RateExceeded(arm, index, 'ik_jump', delta, MAX_IK_STEP_DEG)
-                speed_limits = engine.cartesian_rate_limits[arm]['speed']
-                speed = RateExceeded(arm, index, 'joint_speed', velocity, speed_limits).details
-                speed_scale = speed['magnitude'] / speed['limit']
-                step_scale = failure.details['magnitude'] / MAX_IK_STEP_DEG
-                # Unlike a complete rate scan, the first jump may precede peak speed.
-                failure.time_scale = max(step_scale, speed_scale) * 1.20
-                failure.details['time_scale'] = failure.time_scale
-                raise failure
+                # Slower playback cannot repair a discontinuous IK branch.
+                raise RateExceeded(arm, index, 'ik_jump', delta, MAX_IK_STEP_DEG)
+        knots.append(solved)
+        previous = solved
+    return knots
+
+
+def _verify_interpolation(engine, starts, poses, goals, moving, plans, steps):
+    """Validate intermediate joint samples against the commanded TCP poses."""
+    for index in range(1, steps):
+        engine.check_cancel()
+        if index * IK_INTERVALS % steps == 0:
+            continue  # Grid points already passed the driver's IK residual checks.
+        joints = list(starts)
+        for arm in moving:
+            joints[arm] = list(plans[arm][0][index*7:(index+1)*7])
+        matrices = engine.rpc('fk', {'joints': joints})
+        t = index / steps
+        fraction = t*t*t*(10 + t*(-15 + 6*t))
+        for arm in moving:
+            desired = interpolate(poses[arm], goals[arm], fraction)
+            actual = matrices[arm]
+            distance = math.sqrt(sum((actual[i][3]-desired[i][3])**2 for i in range(3)))
+            rotation = max(abs(actual[i][j]-desired[i][j]) for i in range(3) for j in range(3))
+            if not (distance * engine.c.sdk_length_to_m <= .0001 and rotation <= .001):
+                raise ValueError(f'arm{arm} Cartesian IK interpolation residual too large at point {index}/{steps}')
+
+
+def _sample(engine, knots, moving, steps):
+    starts = knots[0]
+    peak_rates = {}
+
+    def record(arm, point, kind, values, limit, phase='path'):
+        candidate = RateExceeded(arm, point, kind, values, limit, phase)
+        ratio = candidate.details['magnitude']/candidate.details['limit']
+        if (kind not in peak_rates or
+                ratio > peak_rates[kind].details['magnitude']/peak_rates[kind].details['limit']):
+            peak_rates[kind] = candidate
+
+    paths = [[list(q)] for q in starts]
+    previous = [list(q) for q in starts]
+    velocities = [[0.]*7 for _ in starts]
+    for index in range(1, steps+1):
+        engine.check_cancel()
+        left, remainder = divmod(index * IK_INTERVALS, steps)
+        solved = list(knots[left])
+        for arm in moving:
+            q = solved[arm]
+            if remainder:
+                q = [a + (b-a) * (remainder/steps) for a,b in zip(q, knots[left+1][arm])]
+                solved[arm] = q
+            engine.h.validate_target(starts[arm], q, engine.limits[arm])
+            delta = [x-y for x, y in zip(q, previous[arm])]
+            if max(map(abs, delta)) > MAX_IK_STEP_DEG:
+                raise ValueError(f'arm{arm} Cartesian IK jump at playback point {index}')
+            velocity = [x*FREQUENCY for x in delta]
             acceleration = [(x-y)*FREQUENCY for x, y in zip(velocity, velocities[arm])]
             record(arm, index, 'joint_speed', velocity, engine.cartesian_rate_limits[arm]['speed'])
             record(arm, index, 'joint_acceleration', acceleration, engine.cartesian_rate_limits[arm]['acceleration'])
@@ -162,7 +204,7 @@ def _sample(engine, starts, poses, goals, moving, steps):
     if scales[limiting] > 1.:
         failure = peak_rates[limiting]
         # Uniform time scaling reduces speed by k and acceleration by k^2.
-        # Re-sample and verify because sequential IK may choose slightly different solutions.
+        # Recheck every playback sample after changing the time grid.
         failure.time_scale = scales[limiting] * 1.02
         failure.details = {**failure.details, 'time_scale': failure.time_scale, 'peaks': peaks}
         raise failure
