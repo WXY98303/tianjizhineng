@@ -1,6 +1,5 @@
 """Offline FK and real ROS action protocol on fake hardware; no robot connection."""
 import math
-import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -90,7 +89,7 @@ def test_stop_before_first_home_point():
 
 
 @pytest.mark.parametrize('sign', [-1., 1.])
-def test_home_stream_crosses_endpoint_x_and_settles(graph, sign):
+def test_home_stream_crosses_endpoint_x_and_reaches_halfway(graph, sign):
     g = graph
     origin = [0., sign*.5, -sign*.7, -sign*.2, 0., 0.]
     with g.driver.sdk_lock:
@@ -111,9 +110,7 @@ def test_home_stream_crosses_endpoint_x_and_settles(graph, sign):
     msg.header.stamp = g.client.get_clock().now().to_msg()
     pub.publish(msg)
     until(lambda: len(commands) >= 51)
-    time.sleep(.25)
-    assert len(commands) == 51
-    assert commands[-1][3] == pytest.approx(origin[3] / 2)
+    assert commands[50][3] == pytest.approx(origin[3] / 2)
     until(lambda: not g.control.busy, timeout=15.)
     assert commands[0] == origin
     assert not g.driver.failed and len(commands) >= 151
@@ -125,24 +122,26 @@ def test_home_stream_crosses_endpoint_x_and_settles(graph, sign):
     assert min(x) < min(x[0], x[-1]) or max(x) > max(x[0], x[-1])
 
 
-def test_final_stage_requires_continuous_feedback_before_j2(monkeypatch):
+@pytest.mark.parametrize('joint', ['J4', 'J3'])
+def test_resume_on_first_in_tolerance_feedback(monkeypatch, joint):
     from gento_driver.node import Bridge
     from gento_driver import node
     expected = [0., 6., -14., -2., 0., 0.]
     model = LunaBodyKinematics()
     target = model.forward(expected)
     active = dict(body_next_index=1, plans={3: [expected, [0.]*6]},
-                  home_stops={1: ('J3', target)}, started=5.)
+                  home_stops={1: (joint, target)}, started=5.)
     driver = NS(c=NS(tolerance=.2, body_position_tolerance_mm=1., body_orientation_tolerance_deg=.2),
                 get_logger=lambda: NS(info=lambda _: None))
-    clock = NS(monotonic=lambda: now)
-    monkeypatch.setattr(node, 'time', clock)
-    for now, offset in [(10., 0.), (10.4, 1.), (11., 0.), (11.4, 0.), (11.6, 0.)]:
-        q = expected.copy()
-        q[2] += offset
-        Bridge.check_home_stage(driver, active, dict(body=q, body_matrix=model.forward(q)))
-        assert (1 in active['home_stops']) == (now < 11.6)
-    assert active['started'] == 5. and active['body_stream_start'] == 11.6
+    monkeypatch.setattr(node, 'time', NS(monotonic=lambda: 10.))
+    off = expected.copy()
+    off[2] += 1.
+    for joints, matrix in [(off, target), (expected, model.forward(off))]:
+        Bridge.check_home_stage(driver, active, dict(body=joints, body_matrix=matrix))
+        assert 1 in active['home_stops'] and 'body_stream_start' not in active
+    Bridge.check_home_stage(driver, active, dict(body=expected, body_matrix=target))
+    assert not active['home_stops']
+    assert active['started'] == 5. and active['body_stream_start'] == 10.
 
 
 def test_already_zero_axes_have_no_intermediate_commands():

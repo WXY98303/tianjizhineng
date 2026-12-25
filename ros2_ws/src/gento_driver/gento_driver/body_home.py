@@ -10,9 +10,6 @@ def check_home_fk(body, bases):
         raise ValueError('Nonfinite body home FK')
 
 
-SETTLE_S = .5
-
-
 class HomePath(list):
     """Validated samples with intermediate stops keyed by the next sample index."""
 
@@ -43,7 +40,7 @@ def plan_home(origin, rates, hardware, *, placement=False):
         path.extend(samples[1:] if path else samples)
         if name != 'zero':
             path.stops[len(path)] = (name, model.forward(target))
-        duration = (len(path) - 1) / FREQUENCY + len(path.stops) * SETTLE_S
+        duration = (len(path) - 1) / FREQUENCY
         if len(path) > hardware.robot.max_point or duration + 1 >= hardware.c.timeout:
             raise ValueError(f'Body home exceeds capacity or timeout at stage {stage}')
         start = target

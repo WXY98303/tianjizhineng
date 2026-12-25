@@ -30,7 +30,7 @@ from .sdk_ops import tracking_sample, read_param
 from .safety import validate_goal, line_error, EntryStateChanged
 from .body_kinematics import LunaBodyKinematics, pose_error
 from .body_cartesian import plan_body_line
-from .body_home import SETTLE_S, check_home_fk
+from .body_home import check_home_fk
 
 
 BODY_STREAM_MAX_DELAY_S = 0.100
@@ -682,16 +682,12 @@ class Bridge(Node):
         error = max(abs(a - b) for a, b in zip(raw['body'], expected))
         if not (error <= self.c.tolerance and position <= self.c.body_position_tolerance_mm
                 and angle <= self.c.body_orientation_tolerance_deg):
-            active.pop('home_settled', None)
             return
         now = time.monotonic()
-        if now - active.setdefault('home_settled', now) < SETTLE_S:
-            return
         del active['home_stops'][index]
-        del active['home_settled']
         # Resume on the next period without changing the overall task deadline.
         active['body_stream_start'] = now - (index - 1) / 50.
-        self.get_logger().info(f'Body home {name} settled at point {index - 1}')
+        self.get_logger().info(f'Body home {name} reached at point {index - 1}')
 
     def tick(self):
         entered = time.monotonic()
