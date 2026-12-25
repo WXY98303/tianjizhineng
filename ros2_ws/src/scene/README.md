@@ -239,7 +239,7 @@ ros2 service call /scene/detach_workpiece std_srvs/srv/Trigger '{}'
 {"position1":{"x":0.5,"y":0.2,"z":0.6},"orientation":{"x":0,"y":1,"z":0,"w":0}}
 ```
 
-放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。 本轮放完后躯干回 body_home。未满 8 坑时双臂到 抓取后搬运姿态（预设16），满 8 坑时双臂回 home。到位后发布 place_success。
+放置视觉提供 position1，按实际放置臂叠加 place.yaml 的 XYZ 补偿。orientation 仍须通过消息校验，安装方向使用 workpiece_transition.yaml 的 installation_xyzw。按 1～4 / 5～8 号坑和左右臂选择行位姿，躯干直线到位后放置臂到 place.yaml 对应侧七轴过渡点。由重新夹持的完整变换反算目标法兰，接近时完成小角度修正，直线到工件落点正上方 5 cm。等待 interval，定姿下降 5 cm，夹爪 0 mm 到位后清除记录，直线回悬停点、回 pre，再推进坑位。 本轮放完后躯干回 body_home。双臂同步到抓取后搬运姿态（预设16）。到位后发布 place_success。
 修改配置后重新启动 scene；也可用 `arm_positions_file:=/绝对路径/arm_positions_1216.json`
 指定另一份文件。通过 `/scene/arm_position`（`std_msgs/msg/Int8`）发送编号；
 双臂关节姿态作为同一个任务发送，左右臂使用同一轨迹时间线；躯干位姿直接发送到
@@ -369,7 +369,7 @@ A1和普通A2在尚未运动的规划拒绝、可用旋转候选耗尽后，操�
 
 中央区域方位过滤：首件/第二件在运动及背面交接前，按实际抓取臂检查原始MQTT局部+Z的XY投影方位角（+X=0°、朝+Y逆时针）。A1取position1.Y，A2/A3取position2.Y；central_grasp_y_min_m < Y < central_grasp_y_max_m（默认−0.05～+0.05m，严格边界）且落在该臂central_grasp_{left,right}_heading_min/max_deg内时忽略（左默认[0,180]°、右[180,360]°，含端点，0=360）。参数统一在photoN_A1.yaml；XY投影为零时不触发。命中记录central_heading_ignored，向现有waitingforphoto话题发送非retained纯文本no，保留拍照许可、等待阶段及持件计数，继续等待合法目标，不进入交接或运动；发布失败沿用fault处理。
 
-自动循环：发送一次 `/scene/start` 的 `start` 后，S6 的匹配 arrived 自动调用原有 grasp 入口（保留 grasp_require_s6_ready 配置及 /ready 检查）；抓取收尾后到放置站自动调用 place，全部工件放置并完成躯干/双臂回位后自动再次 start 返回 S6。无需重复手动 grasp/place/start，也不通过 shell 再发布命令。完整抓取消息 {label: no, position1: no, position2: no, orientation: no} 在有效拍照等待时：仍持件则保留/启用循环，放完剩余工件并回位后返回S6重新grasp拍照确认，合法目标继续原抓取流程；空手收到全no才关闭循环并执行end。普通越界/方位过滤发送的 no 不结束循环。坑位继续累计，沿用8坑容量限制，满位停止并记录auto_cycle_capacity_reached；错误/导航失败沿用停止或人工重试，不自动重试运动。单独手动grasp/place通常不启用循环；持件收到全no时会启用放完返回S6确认流程。空闲时接受end关闭循环。
+自动循环：发送一次 `/scene/start` 的 `start` 后，S6 的匹配 arrived 自动调用原有 grasp 入口（保留 grasp_require_s6_ready 配置及 /ready 检查）；抓取收尾后到放置站自动调用 place，全部工件放置并完成躯干/双臂回位后自动再次 start 返回 S6。无需重复手动 grasp/place/start，也不通过 shell 再发布命令。完整抓取消息 {label: no, position1: no, position2: no, orientation: no} 在有效拍照等待时：仍持件则保留/启用循环，放完剩余工件并回位后返回S6重新grasp拍照确认，合法目标继续原抓取流程；空手收到全no才关闭循环并执行end。普通越界/方位过滤发送的 no 不结束循环。坑位继续累计，沿用8坑容量限制，满位记录auto_cycle_capacity_reached并回S6等待新命令；错误/导航失败沿用停止或人工重试，不自动重试运动。单独手动grasp/place通常不启用循环；持件收到全no时会启用放完返回S6确认流程。空闲时接受end关闭循环。
 
 放置位置补偿：config/place.yaml新增place_left_offset_x/y/z_m、place_right_offset_x/y/z_m（实际为六个独立参数），单位米，当前左臂 X 为 -0.010 m，其余五项为 0，支持正负值并要求有限且在[-1,1]m内。按最终实际放置臂，在body_base下对视觉position1逐轴加偏移，再换算法兰目标；调姿开启时按 installation_xyzw 计算安装方向，悬停/下降/回退共用同一补偿目标，5cm高度差保持，不重复叠加。place_target_received记录raw_workpiece_position、position_offset_m及补偿后workpiece_position。scene.launch.py默认加载并校验该文件，可用place_config_file覆盖路径；修改后重启scene生效。
 
@@ -382,3 +382,7 @@ A1/A2/A3 规划失败记忆（2026-12-25）
 手动 /scene/start 发 grasp 或 start 到站后正式进入抓取初始化时清空；启动被拒、内部复拍和 no 不清空。仅内存保存，重启清空。日志 grasp_failure_recorded 表示记录失败，failed_grasp_ignored 表示命中。位姿相近的新工件可能被误判。
 
 手臂笛卡尔直线使用固定 100 个逆解区间，含已知起点共 101 点。保持五次进度和姿态球面插值。非零运动按 50 Hz 播放，最短 2 秒。较长路径或关节速度、加速度超限时，沿原关节轨迹线性插值增加播放点，额外点用正解校验位置和姿态，不再加密逆解。逆解失败、原始关节跳变超限或插值误差超限均拒绝。PTP 和躯干轨迹不变。计划中 ik_intervals 为逆解区间数，planned_duration_s 为播放时间。
+
+单件放置与满位返航（2026-12-25）
+
+持有一件后，等待第二件时收到的有效目标逐条计数，越界和重复目标计入，交接内部重放不重复计数。前5条正常处理，第6条直接带现有工件放置。全no仍立即处理。仅余第8坑时不再请求第二件。放满后等躯干回零、双臂到预设16，再返回S6，收到到站确认后空闲等待。清空放置区后再发 start 或 grasp，新批次从1号坑开始，程序不检测坑位是否已清空。

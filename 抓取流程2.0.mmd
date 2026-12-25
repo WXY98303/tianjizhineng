@@ -1,5 +1,5 @@
 %% config/photo_position.yaml 保存两组拍照位和 grasp_photo_preset。body_photo1（编号 2）加载 photo1_A1.yaml 至 photo1_A3.yaml，body_photo2（编号 17）加载 photo2_A1.yaml 至 photo2_A3.yaml。下文 photoN 中 N 为 1 或 2。
-%% 自动循环：发送一次 /scene/start 的 start 后，S6 的匹配 arrived 自动调用原有 grasp 入口（保留 grasp_require_s6_ready 配置及 /ready 检查）；抓取收尾后到放置站自动调用 place，全部工件放置并完成躯干/双臂回位后自动再次 start 返回 S6。无需重复手动 grasp/place/start，也不通过 shell 再发布命令。完整抓取消息 {label: no, position1: no, position2: no, orientation: no} 在有效拍照等待时：仍持件则保留/启用循环，放完剩余工件并回位后返回S6重新grasp拍照确认，合法目标继续原抓取流程；空手收到全no才关闭循环并执行end。普通越界/方位过滤发送的 no 不结束循环。坑位继续累计，沿用8坑容量限制，满位停止并记录auto_cycle_capacity_reached；错误/导航失败沿用停止或人工重试，不自动重试运动。单独手动grasp/place通常不启用循环；持件收到全no时会启用放完返回S6确认流程。空闲时接受end关闭循环。
+%% 自动循环：发送一次 /scene/start 的 start 后，S6 的匹配 arrived 自动调用原有 grasp 入口（保留 grasp_require_s6_ready 配置及 /ready 检查）；抓取收尾后到放置站自动调用 place，全部工件放置并完成躯干/双臂回位后自动再次 start 返回 S6。无需重复手动 grasp/place/start，也不通过 shell 再发布命令。完整抓取消息 {label: no, position1: no, position2: no, orientation: no} 在有效拍照等待时：仍持件则保留/启用循环，放完剩余工件并回位后返回S6重新grasp拍照确认，合法目标继续原抓取流程；空手收到全no才关闭循环并执行end。普通越界/方位过滤发送的 no 不结束循环。坑位继续累计，沿用8坑容量限制，满位记录auto_cycle_capacity_reached并回S6等待新命令；错误/导航失败沿用停止或人工重试，不自动重试运动。单独手动grasp/place通常不启用循环；持件收到全no时会启用放完返回S6确认流程。空闲时接受end关闭循环。
 %% 中央区域方位过滤：工件轴偏离竖直方向小于central_grasp_tilt_threshold_deg（默认15°）时跳过此项，其他检查照常执行。倾角≥该阈值时，首件/第二件在运动及背面交接前，按实际抓取臂检查原始MQTT局部+Z的XY投影方位角（+X=0°、朝+Y逆时针）。A1取position1.Y，A2/A3取position2.Y；central_grasp_y_min_m < Y < central_grasp_y_max_m（默认−0.05～+0.05m，严格边界）且落在该臂central_grasp_{left,right}_heading_min/max_deg内时忽略（左默认[0,180]°、右[180,360]°，含端点，0=360）。参数统一在photoN_A1.yaml；XY投影为零时不触发。命中记录central_heading_ignored，向现有waitingforphoto话题发送非retained纯文本no，保留拍照许可、等待阶段及持件计数，继续等待合法目标，不进入交接或运动；发布失败沿用fault处理。
 %% 当前命名：范围内八点拨动仍为A2；仅Y越界无遮挡正面/背面高倾角分支统一为A3，日志flow=A3、完成事件a3_completed。A3动作、选臂及安全约束保持；A3独立使用photoN_A3.yaml；专用参数统一使用a3_*，拨动使用a3_high_side，外夹使用a3_pick_tip_only。
 
@@ -50,6 +50,8 @@ flowchart TD
         FLOW_A2{"A2：position2 存在且非全零？<br/>位置及姿态均已通过解析校验"}
         FLOW_A2_OK["记录flow=A2、tilt_deg=α<br/>position2为162mm圆心，按position2.Y首次选臂<br/>按grasp_process外夹或拨动，完成后复拍<br/>不附着、不计数；无J4增量"]
         TARGET_STAGE{"本轮等待第一件还是第二件？"}
+        VISION_WAIT -- "持一件后第6条有效目标" --> SINGLE_PLACE["单件放置，保留背面交接"] --> PLACE_CMD
+        PHOTO_REQUEST -- "持一件且只余1坑，跳过复拍" --> SINGLE_PLACE
         PHOTO_REQUEST --> VISION_WAIT
         VISION_WAIT --> MESSAGE_GATE
         MESSAGE_GATE -- "否：丢弃，不排队" --> VISION_WAIT
@@ -358,8 +360,9 @@ flowchart TD
         PLACE_RELEASE["本侧夹爪闭合到 0 mm，等待实际到位<br/>清除本侧 face 与附着记录<br/>此时另一侧记录仍保留"]
         PLACE_RETREAT["直线退回已保存的悬停法兰目标<br/>等待完成，再仅本侧手臂回 pre"]
         PLACE_NEXT["本件放置动作全部完成后<br/>place_slot 加 1，重新检查剩余工件<br/>同一进程持续计数，scene 重启从坑 1 开始"]
-        PLACE_FINAL["无剩余工件：躯干六轴到 body_home<br/>未满8坑双臂同步到抓取后搬运姿态（预设16），满8坑双臂同步到home；逐步等待完成"]
+        PLACE_FINAL["无剩余工件：躯干六轴到 body_home<br/>双臂同步到搬运姿态（预设16）；逐步等待完成"]
         PLACE_DONE(["/scene/status：state=place_success<br/>工件记录已随释放清空<br/>循环开启且坑位未满：自动start回S6<br/>持件全no放完也返回S6拍照确认；空手全no才结束"])
+        PLACE_DONE -- "满8坑" --> FULL_WAIT["双臂保持搬运姿态，返回S6，等待新命令"]
         PLACE_DONE -- "循环开启且坑位未满" --> START_CMD
         PLACE_CMD --> PLACE_ENTRY
         PLACE_ENTRY -- "是" --> PLACE_CAR_KIND

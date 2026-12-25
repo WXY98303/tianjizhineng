@@ -281,6 +281,8 @@ class VisionTargets(Node):
         self.place_side = None
         self.place_mode = None
         self.place_slot = 1
+        self.capacity_return_pending = False
+        self.second_vision_count = 0
         self.place_approach_pose = None
         self.place_active = False
         self.workpiece_attachments = {}
@@ -399,7 +401,7 @@ class VisionTargets(Node):
             self.workflow_state = 'scrap_success'
             self.status_reason = None
             self.completed_grasps = details.get('completed_grasps', 2)
-        elif state == 'place_completed':
+        elif state in ('place_completed', 'capacity_return_completed'):
             self.workflow_state = 'place_success'
             self.status_reason = None
             self.completed_grasps = None
@@ -1561,6 +1563,11 @@ class VisionTargets(Node):
         self.grasp_entry_arrived = False
         # Placement releases attachments, but the previous round's grasp history
         # must also be cleared before counting the next pair of workpieces.
+        if getattr(self, 'place_slot', 1) > 8:
+            # Only a new explicit start/grasp after the full return begins another batch.
+            self.place_slot = 1
+            self.report('place_batch_reset', next_slot=1)
+        self.second_vision_count = 0
         self.failed_grasp_poses = []
         self.active_grasp_pose = None
         self.repeated_pick_guard = None
@@ -1599,7 +1606,49 @@ class VisionTargets(Node):
         self.report('grasp_station_verified', station=station)
         VisionTargets.handle_start(self, SimpleNamespace(data='grasp'), station_verified=True)
 
+    def place_single_workpiece(self, reason):
+        self.grasp_photo_ready = False
+        self.report('single_workpiece_place', reason=reason,
+                    received=getattr(self, 'second_vision_count', 0))
+        required = [('body_home', 'body_joints'), (CARRY_PRESET, 'left'), (CARRY_PRESET, 'right')]
+        if any(key not in self.arm_positions for key in required):
+            raise ValueError(f'Empty-result placement requires body_home and both {CARRY_PRESET} targets')
+        self.post_grasp_targets = VisionTargets.final_cleanup_targets(self, empty_result=True)
+        source = next((side for side in ('left', 'right')
+                       if getattr(self, 'workpiece_faces', {}).get(side) == 'back'), None)
+        if source is not None:
+            receiving = 'right' if source == 'left' else 'left'
+            if self.workpiece_faces.get(receiving) is not None:
+                raise ValueError('Cannot hand over a back workpiece: receiving arm is occupied')
+            source_joints = (self.left_post_grasp_joints if source == 'left'
+                             else self.right_post_grasp_joints)
+            receiver_joints = (self.right_handover_joints if source == 'left'
+                               else self.left_handover_joints)
+            if source_joints is None or receiver_joints is None:
+                raise ValueError('Empty-result back handover presets are incomplete')
+            self.back_empty_place_pending = True
+            self.post_grasp_targets = [
+                ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
+                ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
+                *grasp_home_lift_steps(self),
+                ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None),
+                ('transfer' if source == 'left' else 'right_transfer', 'joints', source_joints, None),
+            ]
+            self.report('empty_back_handover_queued', arm=source)
+        self.state = 'next'
+        self.next_at = time.monotonic() + .2
+        self.report('empty_place_carry_started')
+
     def request_grasp_photo(self):
+        if (getattr(self, 'place_slot', 1) == 8 and self.state == 'awaiting_second_target'
+                and not getattr(self, 'dry_run', False)):
+            try:
+                VisionTargets.place_single_workpiece(self, 'last_slot')
+            except ValueError as exc:
+                self.state = 'fault'
+                self.report('rejected', reason=str(exc))
+                return False
+            return True
         result = self.mqtt.publish(self.place_photo_request_topic, 'grasp', qos=0, retain=False)
         if result.rc != 0:
             self.grasp_photo_ready = False
@@ -1701,6 +1750,10 @@ class VisionTargets(Node):
                 self.next_at = time.monotonic() + .2
             else:
                 self.state = 'idle'
+                if getattr(self, 'capacity_return_pending', False):
+                    self.capacity_return_pending = False
+                    self.report('capacity_return_completed', station='S6')
+                    return
                 if getattr(self, 'car_grasp_entry_pending', False):
                     self.car_grasp_entry_pending = False
                     self.grasp_entry_arrived = True
@@ -1714,6 +1767,9 @@ class VisionTargets(Node):
 
     def start_place(self):
         if self.state == 'car_wait':
+            if getattr(self, 'capacity_return_pending', False):
+                self.report('rejected', reason='Full batch returning to S6')
+                return
             if getattr(self, 'car_grasp_entry_pending', False):
                 self.report('rejected', reason='Traveling to S6; grasp starts automatically after arrival')
                 return
@@ -1732,7 +1788,7 @@ class VisionTargets(Node):
                     ('row1_body_place_right', 'body_pose_ptp'),
                     ('row2_body_place_left', 'body_pose_ptp'),
                     ('row2_body_place_right', 'body_pose_ptp'),
-                    ('home', 'left'), ('home', 'right'),
+                    (CARRY_PRESET, 'left'), (CARRY_PRESET, 'right'),
                     ('pre', 'left'), ('pre', 'right'))
         if any((name, kind) not in self.arm_positions and
                (kind != 'body_pose_ptp' or (name, 'body_pose') not in self.arm_positions)
@@ -1771,7 +1827,7 @@ class VisionTargets(Node):
                 raise ValueError('All eight place slots used while a workpiece remains')
             VisionTargets.update_car_position(self)
             self.place_mode = 'final'
-            self.place_actions = [('body_joints', 'body_home'), ('dual_home', 'home')]
+            self.place_actions = [('body_joints', 'body_home'), ('dual_carry', CARRY_PRESET)]
         else:
             faces = self.workpiece_faces
             side = VisionTargets.front_to_place(self)
@@ -1848,13 +1904,19 @@ class VisionTargets(Node):
                 self.place_active = False
                 self.state = 'idle'
                 self.report('place_completed')
-                if getattr(self, 'auto_cycle_active', False):
-                    if self.place_slot > 8:
-                        self.auto_cycle_active = False
-                        self.report('auto_cycle_capacity_reached', next_slot=self.place_slot)
-                    else:
-                        self.report('auto_cycle_return_to_grasp')
-                        VisionTargets.handle_start(self, SimpleNamespace(data='start'))
+                if getattr(self, 'place_slot', 1) > 8:
+                    self.auto_cycle_active = False
+                    self.car_grasp_entry_pending = False
+                    self.car_place_requested = False
+                    self.grasp_photo_ready = False
+                    self.capacity_return_pending = True
+                    self.car_navigation.start('S6')
+                    self.state = 'car_wait'
+                    self.report('auto_cycle_capacity_reached', next_slot=self.place_slot,
+                                station='S6', request_id=self.car_navigation.request_id)
+                elif getattr(self, 'auto_cycle_active', False):
+                    self.report('auto_cycle_return_to_grasp')
+                    VisionTargets.handle_start(self, SimpleNamespace(data='start'))
             return
         kind, detail = self.place_actions[0]
         if kind in ('plan_left_turn', 'plan_right_turn'):
@@ -2743,6 +2805,7 @@ class VisionTargets(Node):
                             self.front_grasp_arms = [self.attached_workpiece[0]]
                             with self.queue_lock:
                                 self.queue = self.back_second_payload
+                                self.replaying_second_target = True
                             self.back_second_payload = None
                             self.state = 'awaiting_second_target'
                             self.report('back_handover_completed', required_arm=self.back_first_arm)
@@ -3142,6 +3205,8 @@ class VisionTargets(Node):
             return
         with self.queue_lock:
             payload, self.queue = self.queue, None
+            replay = getattr(self, 'replaying_second_target', False)
+            self.replaying_second_target = False
         if payload is None:
             return
         try:
@@ -3167,34 +3232,7 @@ class VisionTargets(Node):
                 self.state = 'idle'
                 self.report('grasp_empty_completed', next_action='place' if held else 'end')
                 if held:
-                    required = [('body_home', 'body_joints'), (CARRY_PRESET, 'left'), (CARRY_PRESET, 'right')]
-                    if any(key not in self.arm_positions for key in required):
-                        raise ValueError(f'Empty-result placement requires body_home and both {CARRY_PRESET} targets')
-                    self.post_grasp_targets = VisionTargets.final_cleanup_targets(self, empty_result=True)
-                    source = next((side for side in ('left', 'right')
-                                   if getattr(self, 'workpiece_faces', {}).get(side) == 'back'), None)
-                    if source is not None:
-                        receiving = 'right' if source == 'left' else 'left'
-                        if self.workpiece_faces.get(receiving) is not None:
-                            raise ValueError('Cannot hand over a back workpiece: receiving arm is occupied')
-                        source_joints = (self.left_post_grasp_joints if source == 'left'
-                                         else self.right_post_grasp_joints)
-                        receiver_joints = (self.right_handover_joints if source == 'left'
-                                           else self.left_handover_joints)
-                        if source_joints is None or receiver_joints is None:
-                            raise ValueError('Empty-result back handover presets are incomplete')
-                        self.back_empty_place_pending = True
-                        self.post_grasp_targets = [
-                            ('left_return_pre', 'joints', self.arm_positions['pre', 'left'], None),
-                            ('right_return_pre', 'joints', self.arm_positions['pre', 'right'], None),
-                            *grasp_home_lift_steps(self),
-                            ('body_zero', 'body_joints', self.arm_positions['body_home', 'body_joints'], None),
-                            ('transfer' if source == 'left' else 'right_transfer', 'joints', source_joints, None),
-                        ]
-                        self.report('empty_back_handover_queued', arm=source)
-                    self.state = 'next'
-                    self.next_at = time.monotonic() + .2
-                    self.report('empty_place_carry_started')
+                    VisionTargets.place_single_workpiece(self, 'vision_empty')
                 else:
                     VisionTargets.handle_start(self, SimpleNamespace(data='end'))
                 return
@@ -3203,6 +3241,16 @@ class VisionTargets(Node):
             range_position = parsed[1][0] if len(parsed) == 2 else None
             if bounds is not None and (range_position is None or all(v == 0. for v in range_position)):
                 raise ValueError('Workpiece range routing requires valid nonzero position2')
+            if (self.state == 'awaiting_second_target' and not self.dry_run and not replay
+                    and getattr(self, 'grasp_photo_ready', False)
+                    and (getattr(self, 'attached_workpiece', None) is not None
+                         or any(face in ('front', 'back') for face in
+                                getattr(self, 'workpiece_faces', {}).values()))):
+                self.second_vision_count = getattr(self, 'second_vision_count', 0) + 1
+                self.report('second_vision_received', count=self.second_vision_count, label=label)
+                if self.second_vision_count > 5:
+                    VisionTargets.place_single_workpiece(self, 'vision_limit')
+                    return
             outside_range = (bounds is not None and
                              position2_in_range(dict(zip('xyz', range_position)), bounds) is False)
             occluded = label in ('有遮挡正面', '有遮挡背面')

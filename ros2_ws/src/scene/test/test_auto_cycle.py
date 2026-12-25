@@ -29,7 +29,7 @@ def test_place_arrival_starts_place_without_manual_request_once(monkeypatch):
     assert scene.state=='next'
 
 
-@pytest.mark.parametrize('active,slot,expected',[(True,3,True),(False,3,False),(True,8,True),(True,9,False)])
+@pytest.mark.parametrize('active,slot,expected',[(True,3,True),(False,3,False),(True,8,True),(True,9,False),(False,9,False)])
 def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch,active,slot,expected):
     cls=import_scene_node(monkeypatch)
     start=Mock()
@@ -45,8 +45,9 @@ def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch
     scene.get_clock = Mock()
     scene.body_joint_publisher = Mock()
     scene.dual_joint_publisher = Mock()
+    scene.car_navigation = FakeCarNavigation()
     cls.plan_next_place(scene)
-    pose = ('dual_home','home') if slot > 8 else ('dual_carry','grasp_success_cat_move_Arms_posture')
+    pose = ('dual_carry','grasp_success_cat_move_Arms_posture')
     assert scene.place_actions == [('body_joints','body_home'), pose]
     start.assert_not_called()
     for step in ('body_joints', pose[0]):
@@ -55,7 +56,14 @@ def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch
         cls.on_control_status(scene, SimpleNamespace(data=json.dumps(dict(state='completed', task_id=step))))
         cls.send_place_next(scene)
     scene.dual_joint_publisher.publish.assert_called_once()
-    assert scene.dual_joint_publisher.publish.call_args.args[0].position == [0. if slot > 8 else 1.]*14
+    assert scene.dual_joint_publisher.publish.call_args.args[0].position == [1.]*14
+    if slot > 8:
+        assert scene.state == 'car_wait' and scene.car_navigation.station == 'S6'
+        assert not scene.auto_cycle_active and not scene.grasp_photo_ready
+        scene.car_navigation.allow_arrival = True
+        cls.poll_car_navigation(scene)
+        assert not scene.capacity_return_pending
+        assert scene.place_slot == 9
     assert scene.state=='idle' and not scene.place_active
     if expected:
         assert start.call_args.args[1].data=='start'
@@ -82,7 +90,7 @@ def test_all_no_held_returns_for_confirmation_empty_ends(monkeypatch,held,active
     if held:
         assert scene.state=='next' and scene.post_grasp_targets
         end.assert_not_called()
-        # Once the placement and final home finish, the same flow requests S6.
+        # Once the placement and carry pose finish, the same flow requests S6.
         scene.place_actions=[]
         scene.place_mode='final'
         scene.place_slot=2
@@ -118,3 +126,56 @@ def test_auto_s6_arrival_preserves_ready_check(monkeypatch):
     assert scene.state=='grasp_station_check'
     nav.executor.submit.assert_called_once_with(nav.client.call,'/ready',None)
     scene.send_parallel_grippers.assert_not_called()
+
+
+def test_sixth_second_target_goes_to_place_before_filtering(monkeypatch):
+    from test_a2 import make_scene, payload
+    cls, scene, sent, reports = make_scene(monkeypatch, 'right', second=True)
+    scene.workpiece_range = dict(x_min=.7, x_max=.94, y_min=-.25, y_max=.25)
+    for i in range(1, 7):
+        scene.queue = payload('right', tilt=10.)
+        cls.tick(scene)
+        assert scene.second_vision_count == i
+        if i <= 5:
+            assert scene.state == 'awaiting_second_target' and scene.grasp_photo_ready
+    assert scene.state == 'next' and not scene.grasp_photo_ready
+    assert len([m for m in sent if m[0] == 'mqtt']) == 5
+    assert reports[-2] == ('single_workpiece_place', dict(reason='vision_limit', received=6))
+    assert scene.post_grasp_targets[-1][0].endswith('_empty_carry')
+
+
+def test_only_last_slot_skips_second_photo(monkeypatch):
+    from test_a2 import make_scene
+    cls, scene, sent, reports = make_scene(monkeypatch, 'right', second=True)
+    scene.place_slot = 8
+    assert cls.request_grasp_photo(scene)
+    assert scene.state == 'next' and not scene.grasp_photo_ready and not sent
+    assert reports[-2][1]['reason'] == 'last_slot'
+
+
+@pytest.mark.parametrize('command', ['start', 'grasp'])
+def test_explicit_new_batch_after_full_return(monkeypatch, command):
+    cls = import_scene_node(monkeypatch)
+    scene = SimpleNamespace(state='idle', place_slot=9, second_vision_count=6,
+        start_sequence_stage=None, preset_name=None, report=Mock(), car_navigation=FakeCarNavigation(),
+        grasp_require_s6_ready=False, gripper_publishers={'left': Mock(), 'right': Mock()},
+        send_parallel_grippers=Mock())
+    cls.handle_start(scene, SimpleNamespace(data=command))
+    if command == 'start':
+        assert scene.place_slot == 9
+        scene.car_navigation.allow_arrival = True
+        cls.poll_car_navigation(scene)
+    assert scene.place_slot == 1 and scene.second_vision_count == 0
+    scene.send_parallel_grippers.assert_called_once_with('start')
+
+
+def test_replayed_handover_target_does_not_count_twice(monkeypatch):
+    from test_a2 import make_scene, payload
+    cls, scene, sent, reports = make_scene(monkeypatch, 'right', second=True)
+    scene.second_vision_count = 5
+    scene.replaying_second_target = True
+    scene.workpiece_range = dict(x_min=.7, x_max=.94, y_min=-.25, y_max=.25)
+    scene.queue = payload('right', tilt=10.)
+    cls.tick(scene)
+    assert scene.second_vision_count == 5 and not scene.replaying_second_target
+    assert not any(event == 'single_workpiece_place' for event, _ in reports)
