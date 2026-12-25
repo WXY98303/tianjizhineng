@@ -786,7 +786,7 @@ class Bridge(Node):
                     if pausing:
                         done = self.pause_settled(active, raw)
                     active['settled']=(active['settled'] or time.monotonic()) if done else None
-                    if active['settled'] is not None and time.monotonic()-active['settled']>=.5:
+                    if active['settled'] is not None and time.monotonic()-active['settled'] >= 0.2:
                         if pausing:
                             self.engine.check_cancel()
                         self.engine.active=False
