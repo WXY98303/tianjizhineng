@@ -362,12 +362,12 @@ def test_body_movement_preview_uses_configured_distances(monkeypatch, x, expecte
     assert reports[-1] == ('body_lower_previewed', {'shift_z_m': -.08})
 
 
-def set_body_at_target_x(VisionTargets, scene):
+def set_body_at_target_x(VisionTargets, scene, arm):
     scene.body_pose_publisher = SimpleNamespace(get_subscription_count=lambda: 1)
     scene.send_body_shift = lambda: VisionTargets.send_body_shift(scene)
     x = json.loads(scene.queue)['position2']['x'] - .75
     y = json.loads(scene.queue)['position2']['y']
-    y = math.copysign(max(0., abs(y)-.15), y)
+    y = y - .15 if arm == 'left' else y + .15
     pose = SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y)))
     scene.body_pose_feedback = (pose, time.monotonic())
 
@@ -387,7 +387,7 @@ def test_zero_z_lower_distance_skips_body_motion_for_low_position2(monkeypatch):
         body_z_lower_m=0., report=lambda state, **details: None,
         send_next=lambda: sent.append('arm target'),
     )
-    set_body_at_target_x(VisionTargets, scene)
+    set_body_at_target_x(VisionTargets, scene, 'right')
     VisionTargets.tick(scene)
     assert sent == ['arm target']
     assert scene.body_lower_m == 0. and not scene.body_lower_used
@@ -457,7 +457,7 @@ def test_scene_uses_position1_arm_for_both_positions(monkeypatch):
         report=lambda state, **details: reports.append((state, details)),
         send_next=lambda: sent.append(tuple(scene.targets)),
     )
-    set_body_at_target_x(VisionTargets, scene)
+    set_body_at_target_x(VisionTargets, scene, 'left')
     VisionTargets.tick(scene)
     assert [side for side, *_ in sent[0]] == ['left', 'left']
 
@@ -667,7 +667,7 @@ def test_x_target_shifts_body_before_arm(monkeypatch, x, current_x, limits, shif
         last_task_id=None,
     )
     pose = SimpleNamespace(header=SimpleNamespace(frame_id='body_base'), pose=SimpleNamespace(
-        position=SimpleNamespace(x=current_x, y=.02, z=.6),
+        position=SimpleNamespace(x=current_x, y=-.04, z=.6),
         orientation=SimpleNamespace(x=0., y=0., z=0., w=1.)))
     VisionTargets.on_body_pose(scene, pose)
     scene.send_body_shift = lambda: VisionTargets.send_body_shift(scene)
@@ -680,7 +680,7 @@ def test_x_target_shifts_body_before_arm(monkeypatch, x, current_x, limits, shif
     assert len(sent) == 1 and sent[0].pose.position.x == pytest.approx(current_x + shift)
     assert scene.body_shift_m == pytest.approx(shift)
     assert reports[-1][1]['requested_shift_x_m'] == pytest.approx(x - .75 - current_x)
-    assert sent[0].pose.position.y == .02 and sent[0].pose.position.z == .6
+    assert sent[0].pose.position.y == pytest.approx(-.04) and sent[0].pose.position.z == .6
     assert scene.body_shift_pending and scene.state == 'waiting'
     VisionTargets.on_control_status(scene, SimpleNamespace(data=json.dumps({
         'state': 'completed', 'task_id': 'body-shift'})))
@@ -2482,7 +2482,7 @@ def test_second_target_follows_first_arm_and_y_only_selects_extra_turn(
     scene.mqtt.publish.return_value.rc = 0
     scene.place_photo_request_topic = 'waitingforphoto'
     scene.grasp_photo_ready = True
-    set_body_at_target_x(VisionTargets, scene)
+    set_body_at_target_x(VisionTargets, scene, expected_arm)
     VisionTargets.tick(scene)
     if action == 'skip':
         assert scene.state == 'awaiting_second_target' and scene.targets == [] and not sent and scene.grasp_photo_ready
@@ -2529,7 +2529,7 @@ def test_after_back_handover_original_arm_grasps_with_boundary_turn(
     scene.mqtt.publish.return_value.rc = 0
     scene.place_photo_request_topic = 'waitingforphoto'
     scene.grasp_photo_ready = True
-    set_body_at_target_x(VisionTargets, scene)
+    set_body_at_target_x(VisionTargets, scene, first_arm)
     VisionTargets.tick(scene)
     if action == 'skip':
         assert scene.state == 'awaiting_second_target' and scene.targets == [] and not sent and scene.grasp_photo_ready

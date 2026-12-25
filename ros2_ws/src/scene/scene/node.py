@@ -3432,8 +3432,7 @@ class VisionTargets(Node):
                 self.body_target_x_m = range_position[0] - getattr(self, 'body_x_distance_m', .75)
                 direction = 1 if routed[0][0] == 'left' else -1
                 gap = getattr(self, 'body_y_distance_m', .15)
-                if direction * range_position[1] >= gap:
-                    self.body_target_y_m = range_position[1] - direction * gap
+                self.body_target_y_m = range_position[1] - direction * gap
             self.body_lower_m = (-getattr(self, 'body_z_lower_m', .00) if len(parsed) > 1 and
                                  parsed[1][0] != (0., 0., 0.) and
                                  parsed[1][0][2] <= .50 else 0.)
@@ -3661,15 +3660,14 @@ class VisionTargets(Node):
             raise ValueError('Invalid body X shift')
         self.body_shift_m = max(-getattr(self, 'body_x_max_backward_m', .15),
                                 min(requested, getattr(self, 'body_x_max_forward_m', .25)))
-        # Only close excess lateral distance. Do not move back if already closer.
+        # Correct the signed gap in either direction from the measured torso pose.
         requested_y = 0.
         target_y = getattr(self, 'body_target_y_m', None)
         current_y = current.pose.position.y
         if not math.isfinite(current_y):
             raise ValueError('Invalid body Y feedback')
         if target_y is not None:
-            direction = 1 if self.targets[0][0] == 'left' else -1
-            requested_y = direction * max(0., direction * (target_y - current_y))
+            requested_y = target_y - current_y
         max_y = getattr(self, 'body_y_max_shift_m', .10)
         self.body_shift_y_m = max(-max_y, min(requested_y, max_y))
         self.body_target_y_m = None

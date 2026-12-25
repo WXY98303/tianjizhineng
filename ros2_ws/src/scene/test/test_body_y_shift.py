@@ -10,9 +10,14 @@ from test_a2 import make_scene, payload
 @pytest.mark.parametrize('flow,y,current_y,gap,limit,shift', [
     ('A1', .1899191, 0., .15, .10, .0399191),
     ('A1', .15, 0., .15, .10, 0.),
-    ('A1', .14, 0., .15, .10, 0.),
-    ('A1', -.20, 0., .15, .10, 0.),
-    ('A1', .20, .07, .15, .10, 0.),
+    ('A1', .14, 0., .15, .10, -.01),
+    ('A1', -.20, 0., .15, .10, -.10),
+    ('A1', .20, .07, .15, .10, -.02),
+    ('A1', -.102239, 0., .15, .10, -.10),
+    ('A1', -.084624, 0., .15, .10, -.10),
+    ('A1', .015654, 0., .15, .10, -.10),
+    ('A2', .10, 0., .15, .10, -.05),
+    ('A3', .35, .24, .15, .10, -.04),
     ('A2', .23, .03, .15, .10, .05),
     ('A2', .20, 0., .12, .04, .04),
     ('A3', .35, 0., .15, .10, .10),
@@ -32,6 +37,7 @@ def test_before_grasp_xy(monkeypatch, side, sign, flow, y, current_y, gap, limit
     pose = NS(position=NS(x=.05, y=current_y*sign, z=.65), orientation=NS(x=0.,y=0.,z=0.,w=1.))
     scene.body_pose_feedback = NS(pose=pose), time.monotonic()
     scene.send_body_shift = lambda: node.send_body_shift(scene)
+    scene.send_body_pre_grasp = lambda arm: scene.send_body_shift()
     scene.send_next = lambda: sent.append('arm')
     node.tick(scene)
     assert scene.grasp_flow == flow
