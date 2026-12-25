@@ -1672,6 +1672,10 @@ def test_place_two_front_workpieces_simulated_to_completion(monkeypatch):
             scene, side, position, step),
         last_task_id=None, waiting_task_id=None,
     )
+    presets = load_arm_positions(Path(__file__).resolve().parents[1] / 'config/arm_positions_1216.json')
+    for side in ('left', 'right'):
+        key = ('grasp_success_cat_move_Arms_posture', side)
+        scene.arm_positions[key] = presets[key]
     VisionTargets.start_place(scene)
     task_id = 0
     for _ in range(80):
@@ -1727,7 +1731,7 @@ def test_place_two_front_workpieces_simulated_to_completion(monkeypatch):
     assert scene.workpiece_faces == {'left': None, 'right': None}
     assert scene.place_slot == 3
     final = next(msg for topic, msg, *_ in sent if topic == 'dual_joints')
-    angle = 1.569993475338979
+    angle = 1.57
     assert list(final.position) == [angle, angle, -angle, 0., 0., 0., 0.,
                                     -angle, angle, angle, 0., 0., 0., 0.]
 

@@ -39,12 +39,14 @@ def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch
                           place_slot=slot,report=Mock())
     scene.arm_positions = {('body_home','body_joints'): [0.]*6,
                            ('home','left'): [0.]*7, ('home','right'): [0.]*7}
+    for side in ('left','right'):
+        scene.arm_positions['grasp_success_cat_move_Arms_posture', side] = [1.]*7
     scene.last_task_id = None
     scene.get_clock = Mock()
     scene.body_joint_publisher = Mock()
     scene.dual_joint_publisher = Mock()
     cls.plan_next_place(scene)
-    pose = ('dual_home','home') if slot > 8 else ('dual_return','place_return')
+    pose = ('dual_home','home') if slot > 8 else ('dual_carry','grasp_success_cat_move_Arms_posture')
     assert scene.place_actions == [('body_joints','body_home'), pose]
     start.assert_not_called()
     for step in ('body_joints', pose[0]):
@@ -53,6 +55,7 @@ def test_place_final_pose_completion_returns_to_s6_only_when_enabled(monkeypatch
         cls.on_control_status(scene, SimpleNamespace(data=json.dumps(dict(state='completed', task_id=step))))
         cls.send_place_next(scene)
     scene.dual_joint_publisher.publish.assert_called_once()
+    assert scene.dual_joint_publisher.publish.call_args.args[0].position == [0. if slot > 8 else 1.]*14
     assert scene.state=='idle' and not scene.place_active
     if expected:
         assert start.call_args.args[1].data=='start'
