@@ -250,6 +250,7 @@ class VisionTargets(Node):
         self.body_shift_pending = False
         self.body_shift_used = False
         self.body_target_x_m = None
+        self.body_target_y_m = None
         self.body_shift_m = 0.
         self.body_lower_pending = False
         self.body_lower_used = False
@@ -2495,7 +2496,8 @@ class VisionTargets(Node):
                 self.body_shift_pending = False
                 self.state = 'next'
                 self.next_at = time.monotonic() + .2
-                self.report('body_shift_completed', shift_x_m=self.body_shift_m)
+                self.report('body_shift_completed', shift_x_m=self.body_shift_m,
+                            shift_y_m=getattr(self, 'body_shift_y_m', 0.))
                 self.body_shift_m = 0.
             elif state in ('rejected', 'fault', 'stopped'):
                 self.last_task_id = task_id
@@ -3425,8 +3427,13 @@ class VisionTargets(Node):
             self.body_lower_used = False
             self.body_shift_m = 0.
             self.body_target_x_m = None
+            self.body_target_y_m = None
             if range_position is not None:
                 self.body_target_x_m = range_position[0] - getattr(self, 'body_x_distance_m', .75)
+                direction = 1 if routed[0][0] == 'left' else -1
+                gap = getattr(self, 'body_y_distance_m', .15)
+                if direction * range_position[1] >= gap:
+                    self.body_target_y_m = range_position[1] - direction * gap
             self.body_lower_m = (-getattr(self, 'body_z_lower_m', .00) if len(parsed) > 1 and
                                  parsed[1][0] != (0., 0., 0.) and
                                  parsed[1][0][2] <= .50 else 0.)
@@ -3557,7 +3564,8 @@ class VisionTargets(Node):
                         getattr(self, 'a3_reset_opening_m', 0.) if is_a3 else getattr(self, 'a2_reset_opening_m', 0.)],
                                 rephoto=True)
                 if getattr(self, 'body_target_x_m', None) is not None:
-                    self.report('body_shift_previewed', target_x_m=self.body_target_x_m)
+                    self.report('body_shift_previewed', target_x_m=self.body_target_x_m,
+                                target_y_m=self.body_target_y_m)
                 if self.body_lower_m:
                     self.report('body_lower_previewed', shift_z_m=self.body_lower_m)
                 self.targets.clear()
@@ -3653,7 +3661,19 @@ class VisionTargets(Node):
             raise ValueError('Invalid body X shift')
         self.body_shift_m = max(-getattr(self, 'body_x_max_backward_m', .15),
                                 min(requested, getattr(self, 'body_x_max_forward_m', .25)))
-        if abs(self.body_shift_m) <= .0001:  # Body IK position tolerance is 0.1 mm.
+        # Only close excess lateral distance. Do not move back if already closer.
+        requested_y = 0.
+        target_y = getattr(self, 'body_target_y_m', None)
+        current_y = current.pose.position.y
+        if not math.isfinite(current_y):
+            raise ValueError('Invalid body Y feedback')
+        if target_y is not None:
+            direction = 1 if self.targets[0][0] == 'left' else -1
+            requested_y = direction * max(0., direction * (target_y - current_y))
+        max_y = getattr(self, 'body_y_max_shift_m', .10)
+        self.body_shift_y_m = max(-max_y, min(requested_y, max_y))
+        self.body_target_y_m = None
+        if max(abs(self.body_shift_m), abs(self.body_shift_y_m)) <= .0001:
             self.body_target_x_m = None
             if getattr(self, 'body_lower_m', 0.):
                 self.send_body_lower()
@@ -3664,7 +3684,7 @@ class VisionTargets(Node):
         target.header.stamp = self.get_clock().now().to_msg()
         target.header.frame_id = 'body_base'
         target.pose.position.x = current.pose.position.x + self.body_shift_m
-        target.pose.position.y = current.pose.position.y
+        target.pose.position.y = current_y + self.body_shift_y_m
         target.pose.position.z = current.pose.position.z
         target.pose.orientation = current.pose.orientation
         self.waiting_task_id = None
@@ -3676,6 +3696,8 @@ class VisionTargets(Node):
         self.state = 'waiting'
         self.body_pose_publisher.publish(target)
         self.report('body_shift_sent', requested_shift_x_m=requested, shift_x_m=self.body_shift_m,
+                    requested_shift_y_m=requested_y, shift_y_m=self.body_shift_y_m,
+                    current_y_m=current_y, limited_y=self.body_shift_y_m != requested_y,
                     limited=self.body_shift_m != requested,
                     current_x_m=current.pose.position.x, distance_m=getattr(self, 'body_x_distance_m', .75),
                     position_m=[target.pose.position.x, target.pose.position.y,

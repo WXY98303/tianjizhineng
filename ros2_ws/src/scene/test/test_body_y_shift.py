@@ -1,0 +1,50 @@
+import json
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+from test_a2 import make_scene, payload
+
+
+@pytest.mark.parametrize('side,sign', [('left', 1), ('right', -1)])
+@pytest.mark.parametrize('flow,y,current_y,gap,limit,shift', [
+    ('A1', .1899191, 0., .15, .10, .0399191),
+    ('A1', .15, 0., .15, .10, 0.),
+    ('A1', .14, 0., .15, .10, 0.),
+    ('A1', -.20, 0., .15, .10, 0.),
+    ('A1', .20, .07, .15, .10, 0.),
+    ('A2', .23, .03, .15, .10, .05),
+    ('A2', .20, 0., .12, .04, .04),
+    ('A3', .35, 0., .15, .10, .10),
+    ('A3', .35, 0., .15, 0., 0.),
+])
+@pytest.mark.parametrize('dx', [0., .04])
+def test_before_grasp_xy(monkeypatch, side, sign, flow, y, current_y, gap, limit, shift, dx):
+    node, scene, sent, reports = make_scene(monkeypatch, side)
+    scene.workpiece_range = dict(x_min=.46, x_max=.94, y_min=-.25, y_max=.25)
+    scene.body_x_distance_m = .70
+    scene.body_y_distance_m = gap
+    scene.body_y_max_shift_m = limit
+    scene.grasp_process = 'grasp'
+    data = json.loads(payload(side, tilt=10. if flow == 'A1' else 60.))
+    data['position2'].update(x=.75+dx, y=y*sign)
+    scene.queue = json.dumps(data).encode()
+    pose = NS(position=NS(x=.05, y=current_y*sign, z=.65), orientation=NS(x=0.,y=0.,z=0.,w=1.))
+    scene.body_pose_feedback = NS(pose=pose), time.monotonic()
+    scene.send_body_shift = lambda: node.send_body_shift(scene)
+    scene.send_next = lambda: sent.append('arm')
+    node.tick(scene)
+    assert scene.grasp_flow == flow
+    if not (dx or shift):
+        assert sent == ['arm']
+        return
+    assert len(sent) == 1 and sent[0][0] == 'body_pose'
+    target = sent[0][1].pose
+    assert target.position.x == pytest.approx(.05+dx)
+    assert target.position.y == pytest.approx((current_y+shift)*sign)
+    assert target.position.z == pose.position.z and target.orientation == pose.orientation
+    assert reports[-1][1]['shift_y_m'] == pytest.approx(shift*sign)
+    node.on_control_status(scene, NS(data=json.dumps(dict(state='completed', task_id='shift'))))
+    scene.next_at = 0.
+    node.tick(scene)
+    assert sent[-1] == 'arm'

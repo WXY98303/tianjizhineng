@@ -358,7 +358,7 @@ def test_body_movement_preview_uses_configured_distances(monkeypatch, x, expecte
         report=lambda state, **details: reports.append((state, details)),
     )
     VisionTargets.tick(scene)
-    assert reports[-2] == ('body_shift_previewed', {'target_x_m': pytest.approx(expected_x)})
+    assert reports[-2] == ('body_shift_previewed', {'target_x_m': pytest.approx(expected_x), 'target_y_m': pytest.approx(.05)})
     assert reports[-1] == ('body_lower_previewed', {'shift_z_m': -.08})
 
 
@@ -366,7 +366,9 @@ def set_body_at_target_x(VisionTargets, scene):
     scene.body_pose_publisher = SimpleNamespace(get_subscription_count=lambda: 1)
     scene.send_body_shift = lambda: VisionTargets.send_body_shift(scene)
     x = json.loads(scene.queue)['position2']['x'] - .75
-    pose = SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x)))
+    y = json.loads(scene.queue)['position2']['y']
+    y = math.copysign(max(0., abs(y)-.15), y)
+    pose = SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y)))
     scene.body_pose_feedback = (pose, time.monotonic())
 
 

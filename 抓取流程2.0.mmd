@@ -141,14 +141,14 @@ flowchart TD
         CAPTURE --> SOURCE_RELEASE --> RECEIVER_RETREAT --> HAND_PRE --> REPLAY_SECOND --> ELBOW_EXCEPTION
     end
 
-    subgraph BODY_PREP["⑤ 每次操作前的躯干准备：顺序 J6 → X → Z"]
+    subgraph BODY_PREP["⑤ 每次操作前的躯干准备：顺序 J6 → XY → Z"]
         direction TB
         TURN_STAGE{"本次是第一件还是第二件？"}
         FIRST_TURN{"第一件 Y 在 -0.10～0.10 m 内？<br/>外边界由 body_j6_y_min_m / max_m 配置"}
         SECOND_TURN{"第二件是否需要小角度转腰？<br/>左臂：-0.05≤Y≤0.10 m<br/>右臂：-0.10≤Y＜0.05 m<br/>±0.10 m 外边界可配置"}
         BODY_J6["读取新鲜躯干六轴关节反馈<br/>保持 J1～J5，只改 J6 绝对目标<br/>左臂 -0.5 rad；右臂 +0.5 rad<br/>幅值：body_j6_small_turn_rad；等待完成"]
-        BODY_X_RULE{"A1/A2/A3：所需位移 = 原始 position2.x − body_x_distance_m（默认 0.75 m）− 当前躯干 X<br/>默认前移最多 25 cm，后移最多 15 cm<br/>限幅后位移绝对值超过 0.1 mm？"}
-        BODY_X_MOVE["保持 Y、Z 和姿态，沿 body_base X 直线到目标并等待完成"]
+        BODY_X_RULE{"A1/A2/A3：所需位移 = 原始 position2.x − body_x_distance_m（默认 0.75 m）− 当前躯干 X<br/>默认前移最多 25 cm，后移最多 15 cm<br/>同侧左Y≥15cm或右Y≤−15cm，向工件靠近至间距15cm，Y最多移10cm<br/>限幅后任一轴位移绝对值超过 0.1 mm？"}
+        BODY_X_MOVE["保持 Z 和姿态，沿 body_base XY 直线到目标并等待完成"]
         BODY_Z_GATE{"有效 position2.Z≤0.50 m<br/>且 body_z_lower_m＞0？"}
         BODY_Z["读取最新 body_base 躯干位姿<br/>沿世界 Z 直线下降 body_z_lower_m<br/>默认 0.00 m，即关闭；等待完成"]
         MOTION_FLOW{"当前记录的 flow？"}

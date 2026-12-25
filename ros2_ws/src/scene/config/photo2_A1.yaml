@@ -33,6 +33,9 @@ scene_vision_targets:
     # A1/A2/A3：相对转腰后当前位置，单次前移、后移的最大距离，单位 m。
     body_x_max_forward_m: 0.25
     body_x_max_backward_m: 0.15
+    # A1/A2/A3 抓取前同侧 Y 间距及单次横移上限，单位 m。上限为 0 时不横移。
+    body_y_distance_m: 0.15
+    body_y_max_shift_m: 0.10
     # 共用：position2.Z≤0.50m时躯干下降量，0关闭，m。
     body_z_lower_m: 0.0
     # A1小角度转腰绝对幅值，左负/右正，rad。
