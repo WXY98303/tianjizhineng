@@ -47,10 +47,10 @@ class Planner:
         self.check_cancel()
         return result
 
-    def cartesian(self,arm,matrix):
+    def cartesian(self,arm,matrix, *, max_attempts=6):
         goals=[m for m in self.snapshot['matrices']]
         goals[arm]=matrix
-        targets,plans,info=prepare_cartesian(self,self.snapshot['joints'],self.snapshot['matrices'],goals)
+        targets,plans,info=prepare_cartesian(self,self.snapshot['joints'],self.snapshot['matrices'],goals, max_attempts=max_attempts)
         return {a:[list(points[i*7:(i+1)*7]) for i in range(count)] for a,(points,count) in plans.items()},goals,info
 
     def pose_ptp(self, arm, matrix):

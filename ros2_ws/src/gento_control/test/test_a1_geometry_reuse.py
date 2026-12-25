@@ -74,7 +74,7 @@ def test_checkpoint_interrupts_full_path_validation():
     assert len(calls)==2
 
 
-def test_ranking_keeps_all_candidates_and_final_path_is_revalidated(monkeypatch):
+def test_ranking_stops_at_three_and_final_path_is_revalidated(monkeypatch):
     p=Planner.__new__(Planner);p.cancel=threading.Event()
     p.elbow_model=model();p.elbow_arm=0;p.elbow_position2_y_m=1.
     p.tool_tip_offset_z_m=.2;p.y_constraint=None
@@ -83,7 +83,7 @@ def test_ranking_keeps_all_candidates_and_final_path_is_revalidated(monkeypatch)
     calls=[]
     p.pose_ptp=lambda arm,i:(calls.append(i) or {arm:[[0.]*7,[float(i)]+[0.]*6]}, {})
     plans,_,info=rank_candidates(p,0,candidates)
-    assert calls==list(range(24)) and info['a1_search_complete']
+    assert calls==[0,1,2] and not info['a1_search_complete']
     assert info['a1_search_elapsed_s']>=0.
     # Final validation recomputes geometry, with no cache carried out of ranking.
     monkeypatch.setattr(elbow,'geometry_points',lambda *args:([0.,2.,0.],[0.,0.,0.]))

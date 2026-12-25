@@ -97,3 +97,24 @@ def test_reverse_uses_completed_feed_without_ik(arm):
     p.snapshot['joints'][arm][0] += 1.
     with pytest.raises(ValueError, match='Arm moved'):
         reverse_feed(p, arm, 'task', feed)
+
+
+def test_two_attempt_limit_only_applies_to_a1_feed_preflight(monkeypatch):
+    from gento_control.cartesian import RateExceeded
+    p, options, _ = make_planner(0)
+    events = []
+    p.on_retime = events.append
+
+    def over_limit(*args):
+        exc = RateExceeded(0, 1, 'joint_acceleration', [31.], 30.)
+        exc.time_scale = 1.05
+        raise exc
+
+    monkeypatch.setattr('gento_control.cartesian._sample', over_limit)
+    with pytest.raises(ValueError, match='No feasible A1'):
+        rank_candidates(p, 0, options)
+    assert [e['will_retry'] for e in events] == [True, False]*2
+    events.clear()
+    with pytest.raises(RateExceeded):
+        p.cartesian(0, options[0]['position2_matrix'])
+    assert [e['will_retry'] for e in events] == [True]*5 + [False]

@@ -92,3 +92,22 @@ def test_advertised_candidates_must_preserve_z_and_match_yaw():
     damaged=candidates();damaged[1]['yaw_deg']=30.
     with pytest.raises(ValueError,match='does not match'):validate_candidates(pose,damaged)
     with pytest.raises(ValueError):validate_candidates(pose,candidates()*13)
+
+
+def test_a1_stops_after_three_valid_paths_even_with_rejections():
+    p, calls = planner([path(30.), ValueError('IK failed'), path(10.), path(20.), path(1.)])
+    options = [dict(candidates()[0], matrix=i, yaw_deg=15*i) for i in range(5)]
+    _, goal, info = rank_candidates(p, 0, options)
+    assert calls == [0, 1, 2, 3] and goal == 2
+    assert info['a1_feasible_count'] == 3 and not info['a1_search_complete']
+    assert info['a1_search_stop_reason'] == 'three_feasible'
+
+
+def test_a1_budget_waits_for_first_solution(monkeypatch):
+    p, calls = planner([ValueError('IK failed'), path(10.), path(1.)])
+    options = [dict(candidates()[0], matrix=i, yaw_deg=15*i) for i in range(3)]
+    ticks = iter([0., 5., 6.])
+    monkeypatch.setattr('gento_control.a1_ranking.time.monotonic', lambda: next(ticks))
+    _, goal, info = rank_candidates(p, 0, options)
+    assert calls == [0, 1] and goal == 1
+    assert info['a1_search_stop_reason'] == 'time_budget'

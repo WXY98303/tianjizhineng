@@ -48,7 +48,7 @@ class RateExceeded(ValueError):
                          f'({phase}): {values[joint]:.6g} {unit}, limit={limit:.6g} {unit}')
 
 
-def prepare_cartesian(engine, starts, poses, goals):
+def prepare_cartesian(engine, starts, poses, goals, *, max_attempts=6):
     c = engine.c
     duration = 1.
     moving = []
@@ -66,7 +66,7 @@ def prepare_cartesian(engine, starts, poses, goals):
         return [list(q) for q in starts], {}, {'planned_duration_s': 0., 'retime_count': 0, 'target_hz': FREQUENCY}
     controller_limits = engine.read_cartesian_rate_limits(moving)
     retime_events = []
-    for attempt in range(6):
+    for attempt in range(max_attempts):
         engine.check_cancel()
         steps = math.ceil(duration*FREQUENCY)
         points = steps + 1
@@ -84,14 +84,15 @@ def prepare_cartesian(engine, starts, poses, goals):
                                     'retime_events': retime_events, 'peaks': peaks,
                                     'controller_limits': controller_limits}
         except RateExceeded as exc:
+            retry = attempt + 1 < max_attempts
             event = {**exc.details, 'attempt': attempt + 1,
-                     'duration_s': steps/FREQUENCY, 'will_retry': attempt < 5}
-            if attempt < 5:
+                     'duration_s': steps/FREQUENCY, 'will_retry': retry}
+            if retry:
                 event['next_duration_s'] = math.ceil(steps*exc.time_scale)/FREQUENCY
             retime_events.append(event)
             if engine.on_retime is not None:
                 engine.on_retime(event)
-            if attempt == 5:
+            if not retry:
                 raise
             duration = event['next_duration_s']
 

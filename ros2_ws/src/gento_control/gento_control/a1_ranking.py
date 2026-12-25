@@ -14,7 +14,7 @@ def preflight_grasp(planner, arm, approach, position2):
             planner.snapshot['joints'][arm] = list(approach[arm][-1])
         planner.snapshot['matrices'] = planner.rpc('fk', {'joints': planner.snapshot['joints']})
         try:
-            plans, _, info = planner.cartesian(arm, position2)
+            plans, _, info = planner.cartesian(arm, position2, max_attempts=2)
             planner.validate_elbow(plans)
         except ValueError as exc:
             raise ValueError(f'A1 preflight feed: {exc}') from exc
@@ -108,15 +108,27 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
             'min_boundary_margin_m':min_clearance}
 
 
-def rank_candidates(planner, arm, candidates, max_seconds=45.):
+def rank_candidates(planner, arm, candidates, max_seconds=5.):
     if not 1<=len(candidates)<=24:
         raise ValueError('A1 ranking requires 1..24 candidates')
     started=time.perf_counter()
-    deadline=time.monotonic()+max_seconds
+    search_start = time.monotonic()
+    feasible = 0
+    stop_reason = 'exhausted'
     best=None; summaries=[]
     for candidate in candidates:
         planner.check_cancel()
-        if summaries and time.monotonic()>=deadline:break
+        if feasible >= 3:
+            stop_reason = 'three_feasible'
+            break
+        if summaries:
+            # Keep the original no-solution guard; never discard a partway plan.
+            elapsed = time.monotonic() - search_start
+            if best is not None and elapsed >= max_seconds:
+                stop_reason = 'time_budget'
+                break
+            if elapsed >= 45.:
+                break
         try:
             plans,info=planner.pose_ptp(arm,candidate['matrix'])
             geometry_samples = []
@@ -128,6 +140,7 @@ def rank_candidates(planner, arm, candidates, max_seconds=45.):
             if 'position2_matrix' in candidate:
                 segments = preflight_grasp(planner, arm, plans, candidate['position2_matrix'])
                 metrics = {**metrics, 'preflight_segments': segments}
+            feasible += 1
             key=(metrics['score'],abs(candidate['yaw_deg']),candidate['yaw_deg'])
             summary={'yaw_deg':candidate['yaw_deg'],**metrics}
             if best is None or key<best[0]:best=(key,plans,info,candidate,metrics)
@@ -143,6 +156,7 @@ def rank_candidates(planner, arm, candidates, max_seconds=45.):
     _,plans,info,chosen,metrics=best
     info={**info,'a1_choice':{'yaw_deg':chosen['yaw_deg'],'orientation':chosen['orientation'],**metrics},
           'a1_candidates':summaries,'a1_search_complete':len(summaries)==len(candidates),
+          'a1_feasible_count':feasible,'a1_search_stop_reason':stop_reason,
           'a1_search_elapsed_s':time.perf_counter()-started}
     return plans,chosen['matrix'],info
 
