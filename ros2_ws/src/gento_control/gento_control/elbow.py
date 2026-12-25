@@ -91,18 +91,36 @@ def geometry_points(joints, model, offset_m):
             [body_flange[i][3]*model['scale'] + body_flange[i][2]*offset_m for i in range(3)])
 
 
+A1_HEIGHT_M = .45
+A1_OUTER_Y_M = .35
+
+
 def tip_limit_y(arm, position2_y_m, constraint=None):
     limit_y(arm, position2_y_m)  # Validate side and original MQTT coordinate.
     reference = constraint_reference(position2_y_m, constraint)
-    margin = .01 if constraint is None else .02
     if constraint == {'mode': 'a1_tip_only'}:
-        margin = .03
+        return A1_OUTER_Y_M if arm == 0 else -A1_OUTER_Y_M
+    margin = .01 if constraint is None else .02
     return reference + (margin if arm == 0 else -margin)
+
+
+def a1_tip_clearance(tip, arm):
+    """Signed outward clearance in body_base. High samples have no Y boundary."""
+    y, z = tip[1:3]
+    if not math.isfinite(y) or not math.isfinite(z):
+        raise ValueError('Invalid A1 tool-tip coordinates')
+    if z > A1_HEIGHT_M:
+        return None
+    return A1_OUTER_Y_M - (y if arm == 0 else -y)
 
 
 def tip_allowed(joints, model, arm, position2_y_m, offset_m, constraint=None):
     bound = tip_limit_y(arm, position2_y_m, constraint)
-    y = tool_tip(joints, model, offset_m)[1]
+    tip = tool_tip(joints, model, offset_m)
+    if constraint == {'mode': 'a1_tip_only'}:
+        clearance = a1_tip_clearance(tip, arm)
+        return clearance is None or clearance > 0.
+    y = tip[1]
     return y <= bound+1e-9 if arm == 0 else y >= bound-1e-9
 
 
@@ -129,7 +147,13 @@ def check_path(path, model, arm, position2_y_m, tool_tip_offset_z_m, constraint=
             raise ValueError(f'arm{arm} elbow Y constraint failed at point {i}: '
                              f'Y={ey:.6f} m; requires Y{elbow_operator}{bound:.6f} m')
         tip_ys.append(ty)
-        if not (ty <= tip_bound+1e-9 if arm == 0 else ty >= tip_bound-1e-9):
+        if constraint == {'mode': 'a1_tip_only'}:
+            clearance = a1_tip_clearance(tip_point, arm)
+            if clearance is not None and clearance <= 0.:
+                operator = '<' if arm == 0 else '>'
+                raise ValueError(f'arm{arm} tool-tip Y constraint failed at point {i}: '
+                                 f'Y={ty:.6f} m, Z={tip_point[2]:.6f} m; requires Y{operator}{tip_bound:.6f} m')
+        elif not (ty <= tip_bound+1e-9 if arm == 0 else ty >= tip_bound-1e-9):
             raise ValueError(f'arm{arm} tool-tip Y constraint failed at point {i}: '
                              f'Y={ty:.6f} m; '
                              + f'requires Y{"<=" if arm == 0 else ">="}{tip_bound:.6f} m')
@@ -141,6 +165,8 @@ def check_path(path, model, arm, position2_y_m, tool_tip_offset_z_m, constraint=
             'min_y_m': min(ys) if ys else None, 'max_y_m': max(ys) if ys else None,
             'endpoint_m': last_elbow,
             'tool_tip': {'limit_y_m': tip_bound, 'offset_z_m': tool_tip_offset_z_m,
+                         **({'limit_applies_at_or_below_z_m': A1_HEIGHT_M}
+                            if constraint == {'mode': 'a1_tip_only'} else {}),
                          'min_y_m': min(tip_ys) if tip_ys else None,
                          'max_y_m': max(tip_ys) if tip_ys else None,
                          'endpoint_m': last_tip}}

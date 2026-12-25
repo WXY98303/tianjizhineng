@@ -78,12 +78,13 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
     movement=sum(abs(q-s)/span for q,s,span in zip(path[-1],start,spans))/7.
     limit_cost=0.; clearance_cost=0.; min_limit=1.; min_clearance=None
     if model is not None:
-        from .elbow import geometry_points, limit_y, tip_limit_y
+        from .elbow import a1_tip_clearance, geometry_points, limit_y, tip_limit_y
         if geometry_samples is not None and len(geometry_samples) != len(path):
             raise ValueError('A1 geometry samples do not match trajectory')
         arm=model['arm']
         elbow_bound = None if tip_only else limit_y(arm, position2_y_m)
-        tip_bound = tip_limit_y(arm, position2_y_m, {'mode': 'a1_tip_only'} if tip_only else None)
+        if not tip_only:
+            tip_bound = tip_limit_y(arm, position2_y_m)
     for index,q in enumerate(path):
         if index%32==0:checkpoint()
         for value,(lo,hi),span in zip(q,limits,spans):
@@ -96,8 +97,15 @@ def score_path(path, start, limits, model=None, position2_y_m=None, offset_m=Non
             elbow_point, tip_point = (geometry_samples[index] if geometry_samples is not None
                                       else geometry_points(q,model,offset_m))
             ey,ty=elbow_point[1],tip_point[1]
-            margins = [tip_bound-ty if arm == 0 else ty-tip_bound]
-            if not tip_only:
+            if tip_only:
+                clearance = a1_tip_clearance(tip_point, arm)
+                if clearance is None:
+                    continue
+                if clearance <= 0.:
+                    raise ValueError('A1 candidate violates tool-tip boundary')
+                margins = [clearance]
+            else:
+                margins = [tip_bound-ty if arm == 0 else ty-tip_bound]
                 margins.append(elbow_bound-ey if arm == 0 else ey-elbow_bound)
             for margin in margins:
                 if margin < -1e-9:raise ValueError('A1 candidate violates elbow/tool-tip boundary')
