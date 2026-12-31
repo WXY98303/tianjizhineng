@@ -9,13 +9,13 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     calibration = get_package_share_directory('gripper') + '/config/calibration.csv'
     defaults = {
-        'auto_clear_error': 'false',
+        'auto_clear_error': 'true',
         'port': '/dev/gripper_rs485', 'baud_rate': '115200',
         'left_id': '1', 'right_id': '2', 'feedback_rate_hz': '10.0',
         'left_auto_home': 'false', 'right_auto_home': 'false',
         'auto_enable': 'false',
         'left_use_existing_zero': 'true', 'right_use_existing_zero': 'true',
-        'left_current_threshold_a': '1.0', 'right_current_threshold_a': '1.0',
+        'left_current_threshold_a': '2.0', 'right_current_threshold_a': '2.0',
         'left_speed_mps': '0.012', 'right_speed_mps': '0.012',
     }
     for side in ('left', 'right'):

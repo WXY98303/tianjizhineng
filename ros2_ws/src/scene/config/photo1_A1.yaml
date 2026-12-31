@@ -51,7 +51,7 @@ scene_vision_targets:
     # A1接近段选优开关（还需allow_tool_z_rotation=true）。
     a1_rank_candidates: true
     # A1夹取及交接接收侧夹爪目标开度；遮挡A1同用，m。
-    a1_grasp_opening_m: 0.020
+    a1_grasp_opening_m: 0.027
     # A1回退后躯干J4增加量（相对当前反馈），rad。
     # 设为0时直接跳过抓取后的躯干J4避让。
     a1_body_j4_clearance_rad: 0.25
@@ -72,7 +72,7 @@ scene_vision_targets:
     # 原始局部+Z投影方位角：+X=0，朝+Y逆时针；360与0等价。
     # 命中后waitingforphoto发no并等待，不交接/不运动/不计数；投影为零不触发。
     # 工件轴偏离竖直小于此角度时跳过中央方位过滤，等于时仍检查。范围 0～90°。
-    central_grasp_tilt_threshold_deg: 15.0
+    central_grasp_tilt_threshold_deg: 20.0
     central_grasp_y_min_m: -0.05
     central_grasp_y_max_m: 0.05
     central_grasp_left_heading_min_deg: 20.0

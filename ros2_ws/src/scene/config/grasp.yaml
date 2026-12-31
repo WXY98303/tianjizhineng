@@ -1,5 +1,5 @@
 # A2、A3 共用，重启 scene 生效。stir 拨动，grasp 外夹移位。
-grasp_process: stir
+grasp_process: grasp
 
 # 持一件等待第二件时，正常处理的视觉目标条数。非负整数，超过即转放置，重启 scene 生效。
-second_vision_limit: 5
+second_vision_limit: 3

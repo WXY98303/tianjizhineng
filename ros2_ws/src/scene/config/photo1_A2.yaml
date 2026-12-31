@@ -25,7 +25,7 @@ scene_vision_targets:
     a2_front_pick_hover_height_m: 0.040
     a2_front_pick_depth_m: 0.010
     # 下降前张开和抬升后释放共用开度，单位 m。
-    a2_front_pick_opening_m: 0.050
+    a2_front_pick_opening_m: 0.060
     a2_back_pick_opening_m: 0.040
     # grasp 背面外夹以 position2 为小圆筒端面中心，含有遮挡背面，m。
     a2_back_diameter_m: 0.080

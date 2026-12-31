@@ -7,7 +7,7 @@ from .conversions import pose_matrix, quaternion
 
 FREQUENCY = 50
 IK_INTERVALS = 100
-MAX_IK_STEP_DEG = 2.0  # Checked on both the IK grid and the 50 Hz playback path.
+MAX_IK_STEP_DEG = 5  # Checked on both the IK grid and the 50 Hz playback path.
 
 
 def interpolate(start, goal, fraction):

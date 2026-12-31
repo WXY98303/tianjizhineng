@@ -8,19 +8,19 @@ scene_vision_targets:
     a2_back_large_circle_tilt_threshold_deg: 70.0
     # grasp 夹后先手臂Z抬升，再手臂X平移，最后躯干Y平移，按原始position2判断，阈值包含边界；单位m。
     # offset为body_base下的有符号位移；0可关闭对应位移，Y offset用于躯干平移，保持躯干X/Z/姿态。
-    a2_pick_move_lift_height_m: 0.05
-    a2_pick_move_x_near_threshold_m: 0.5
+    a2_pick_move_lift_height_m: 0.08
+    a2_pick_move_x_near_threshold_m: 0.65
     a2_pick_move_x_far_threshold_m: 0.8
-    a2_pick_move_x_near_offset_m: 0.1
-    a2_pick_move_x_far_offset_m: -0.1
+    a2_pick_move_x_near_offset_m: 0.15
+    a2_pick_move_x_far_offset_m: -0.15
     a2_pick_move_y_center_min_m: -0.05
     a2_pick_move_y_center_max_m: 0.05
-    a2_pick_move_y_center_left_offset_m: 0.07
-    a2_pick_move_y_center_right_offset_m: -0.07
-    a2_pick_move_y_left_outer_threshold_m: 0.15
-    a2_pick_move_y_right_outer_threshold_m: -0.15
-    a2_pick_move_y_left_outer_offset_m: -0.07
-    a2_pick_move_y_right_outer_offset_m: 0.07
+    a2_pick_move_y_center_left_offset_m: 0.08
+    a2_pick_move_y_center_right_offset_m: -0.08
+    a2_pick_move_y_left_outer_threshold_m: 0.13
+    a2_pick_move_y_right_outer_threshold_m: -0.13
+    a2_pick_move_y_left_outer_offset_m: -0.08
+    a2_pick_move_y_right_outer_offset_m: 0.08
     # grasp 正面大圆相对最高边沿的悬停高度和下探深度，单位 m。
     a2_front_pick_hover_height_m: 0.040
     a2_front_pick_depth_m: 0.010
@@ -31,7 +31,7 @@ scene_vision_targets:
     a2_back_diameter_m: 0.080
     # grasp 背面小圆筒相对最高边沿的悬停高度和下探深度，单位 m。
     a2_back_pick_hover_height_m: 0.030
-    a2_back_pick_depth_m: 0.005
+    a2_back_pick_depth_m: 0.00
     # 正面外夹及原拨动的大圆直径，m。
     a2_workpiece_diameter_m: 0.162
     # 起点E在真实高侧边沿的水平外侧距离，m。

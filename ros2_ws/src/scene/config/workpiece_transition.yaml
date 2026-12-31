@@ -10,7 +10,7 @@ scene_vision_targets:
     # J1～J7 单位 rad。调角位 J5/J6/J7 均为零，外夹升降沿 body_base Z。
     workpiece_transition_enabled: true
     holder_lift_m: 0.05
-    holder_open_m: 0.040
+    holder_open_m: 0.055
     # 外夹闭合目标；仅到位而未触发电流保持时禁止解除内撑。
     holder_clamp_m: 0.000
     regrasp_open_m: 0.027

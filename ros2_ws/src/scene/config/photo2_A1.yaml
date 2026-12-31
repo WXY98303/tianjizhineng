@@ -10,14 +10,14 @@ scene_vision_targets:
     pick_retry_orientation_tolerance_deg: 10.0
     # 第二件跨中心线限制，A1用position1.Y，A2/A3用position2.Y，单位m。
     # 左臂Y>=下限（包含边界），右臂Y<上限（不包含边界）；独立于中央方位角过滤。
-    second_grasp_left_y_min_m: -0.05
-    second_grasp_right_y_max_m: 0.05
+    second_grasp_left_y_min_m: -0.15
+    second_grasp_right_y_max_m: 0.15
     # 放置悬停后下降前、普通 A2 运动点之间、交接预备位到位后的等待，秒。
     step_interval_s: 0.5
     # A1 到 position1 完成后的等待，秒。
-    interval: 1.0
+    interval: 0.2
     # 范围内A1/A2分界，度：α<此值A1，α≥此值普通A2。
-    grasp_tilt_threshold_deg: 25.0
+    grasp_tilt_threshold_deg: 38.0
     # 首件背面交接准备的左臂七轴角（JSON字符串），rad。
     left_post_grasp_joints: '[2.845654625621635, 0.4907167724907257, -2.826141844584338, -1.5708835932574963, -2.0122948143793824, 0.49986229777117597, -1.035084966187757]'
     # 右接收臂交接预设七轴角（JSON字符串），rad。
@@ -31,10 +31,10 @@ scene_vision_targets:
     # 左接收臂交接接近Y偏移绝对值，m。
     left_handover_y_offset_m: 0.063
     # A1/A2/A3：原始 position2.X 减躯干末端目标 X，单位 m。
-    body_x_distance_m: 0.75
+    body_x_distance_m: 0.70
     # A1/A2/A3：相对转腰后当前位置，单次前移、后移的最大距离，单位 m。
-    body_x_max_forward_m: 0.25
-    body_x_max_backward_m: 0.15
+    body_x_max_forward_m: 0.22
+    body_x_max_backward_m: 0.25
     # A1/A2/A3 抓取前同侧 Y 间距及单次横移上限，单位 m。上限为 0 时不横移。
     body_y_distance_m: 0.15
     body_y_max_shift_m: 0.10
@@ -51,12 +51,12 @@ scene_vision_targets:
     # A1接近段选优开关（还需allow_tool_z_rotation=true）。
     a1_rank_candidates: true
     # A1夹取及交接接收侧夹爪目标开度；遮挡A1同用，m。
-    a1_grasp_opening_m: 0.020
+    a1_grasp_opening_m: 0.027
     # A1回退后躯干J4增加量（相对当前反馈），rad。
     # 设为0时直接跳过抓取后的躯干J4避让。
     a1_body_j4_clearance_rad: 0.25
     # 首件调姿、背面交接或持件收尾归零前，沿 body_base +Z 直线抬升，单位 m，0 跳过。
-    grasp_home_lift_m: 0.10
+    grasp_home_lift_m: 0.0
     # 有遮挡正背面手臂回到position1后，躯干沿body_base Z抬升量，m，0跳过。
     a1_occluded_body_lift_m: 0.06
     # A1进给段规划拒绝后的最多追加姿态尝试数，整数。
@@ -72,7 +72,7 @@ scene_vision_targets:
     # 原始局部+Z投影方位角：+X=0，朝+Y逆时针；360与0等价。
     # 命中后waitingforphoto发no并等待，不交接/不运动/不计数；投影为零不触发。
     # 工件轴偏离竖直小于此角度时跳过中央方位过滤，等于时仍检查。范围 0～90°。
-    central_grasp_tilt_threshold_deg: 15.0
+    central_grasp_tilt_threshold_deg: 30.0
     central_grasp_y_min_m: -0.05
     central_grasp_y_max_m: 0.05
     central_grasp_left_heading_min_deg: 20.0

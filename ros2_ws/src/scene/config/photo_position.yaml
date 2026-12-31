@@ -1,5 +1,6 @@
 # 首拍、复拍和恢复共用此选择。重启 scene 后加载对应的 photo1_A1～A3 或 photo2_A1～A3。
-grasp_photo_preset: body_photo1
+grasp_photo_preset: body_photo2
+
 
 positions:
   # 编号 2，body_base 坐标系，位置单位 m，四元数 xyzw。抓取拍照使用直线运动。
