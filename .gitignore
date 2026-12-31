@@ -42,3 +42,20 @@ Thumbs.db
 ros2_ws/build_real/
 ros2_ws/install_real/
 ros2_ws/log_real/
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# 根目录构建产物
+/build/
+/install/
+/log/
+
+# 夹爪临时调试文件
+/gripper_RS485_so/tmp/
+
+# 实机运行日志
+/tianji_logs/
+
+time.csv
+记录.txt
